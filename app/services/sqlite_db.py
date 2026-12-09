@@ -1,10 +1,11 @@
 import sqlite3
 import os
 from typing import Dict, Any, Optional, List
+from app.services.storage_paths import get_data_dir
 
 class SQLiteStorageService:
-    def __init__(self, db_path: str = "./app/services/codeaudit.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: Optional[str] = None):
+        self.db_path = db_path or os.path.join(get_data_dir(), "codeaudit.db")
         self._init_db()
 
     def _get_connection(self):

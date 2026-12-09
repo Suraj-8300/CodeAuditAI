@@ -1,3 +1,14 @@
+---
+title: CodeAuditAI
+emoji: 🛡️
+colorFrom: indigo
+colorTo: slate
+sdk: docker
+app_port: 7860
+pinned: false
+license: mit
+---
+
 # CodeAuditAI
 
 An autonomous multi-agent code security and performance review studio built with **FastAPI**, **LangGraph**, **ChromaDB**, and **SQLite**.

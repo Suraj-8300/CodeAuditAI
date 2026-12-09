@@ -3,6 +3,7 @@ from typing import List, Dict, Any, Optional
 import chromadb
 from chromadb.utils import embedding_functions
 from langchain_text_splitters import RecursiveCharacterTextSplitter, Language
+from app.services.storage_paths import get_data_dir
 
 # CSS-family extensions (no LangChain Language enum exists for CSS)
 CSS_EXTENSIONS = {".css", ".scss", ".sass", ".less"}
@@ -60,10 +61,11 @@ EXTENSION_TO_LANGUAGE = {
 }
 
 class VectorStorageService:
-    def __init__(self, storage_path: str = "./app/services/chroma_storage"):
+    def __init__(self, storage_path: Optional[str] = None):
         """
         Initializes the persistent local vector database connection.
         """
+        storage_path = storage_path or os.path.join(get_data_dir(), "chroma_storage")
         # Ensure the storage directory exists
         os.makedirs(storage_path, exist_ok=True)
         

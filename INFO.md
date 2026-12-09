@@ -57,6 +57,7 @@ FastAPI Server (app/main.py)
 - **`app/services/ast_analyzer.py` & `app/services/call_graph.py`**: Structural code analysis, sensitive sink detection, entry-point extraction, and call-graph mapping.
 - **`app/services/scanner.py` & `app/services/language_detector.py`**: File discovery and polyglot language detection across 20+ languages.
 - **`app/services/sqlite_db.py` & `app/services/vector_db.py`**: Persistence layers for audit state, SHA-256 hashes, and vector embeddings.
+- **`app/services/storage_paths.py`**: Centralized storage path resolution (`get_data_dir()`, `get_cloned_repos_dir()`) that uses `./app/services/` locally, `/data/codeaudit` when Hugging Face Persistent Storage is attached, or `/tmp/codeaudit_data` on free-tier HF Spaces.
 - **`app/services/llm_client.py`**: Bring-Your-Own-Key (BYOK) async LLM client manager supporting Google AI Studio, Anthropic Claude, OpenAI, DeepSeek, and GitHub Copilot/custom endpoints.
 - **`app/services/sarif_exporter.py` & `app/services/report_generator.py`**: SARIF and Markdown report generation with accurate overall-rating extraction and inline Markdown sanitization.
 - **`app/utils/diff_builder.py`**: Generates unified git diffs for validated remediation blocks.

@@ -21,10 +21,10 @@ from app.services.report_generator import generate_markdown_report
 from app.services.llm_client import byok_manager
 from app.services.call_graph import CallGraphService
 from app.services.ast_analyzer import ASTAnalyzer
+from app.services.storage_paths import get_cloned_repos_dir
 
 # Local directory where GitHub repos are cloned into
-CLONED_REPOS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "cloned_repos")
-os.makedirs(CLONED_REPOS_DIR, exist_ok=True)
+CLONED_REPOS_DIR = get_cloned_repos_dir()
 
 # Static web files directory
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
@@ -499,7 +499,11 @@ async def api_analyze_repository(
 @app.post("/analyze-github")
 async def api_analyze_github(
     github_url: str,
-    audit_high_importance: bool = Query(default=False, description="Auto-audit all High-importance files after cloning")
+    audit_high_importance: bool = Query(default=False, description="Auto-audit all High-importance files after cloning"),
+    cleanup_clone: bool = Query(
+        default=bool(os.getenv("SPACE_ID")),
+        description="Delete cloned repository directory after analysis completes to save disk space"
+    )
 ):
     """
     Accepts a GitHub repository URL, clones it locally (or pulls latest if already cloned),
@@ -574,21 +578,20 @@ async def api_analyze_github(
                 high_imp_files = [f for f in repo_files if f["importance"] == "High"]
                 print(f"⚡ [Pipeline] Auditing {len(high_imp_files)} High-importance files in '{repo_slug}'...")
 
-                for file_entry in high_imp_files:
+                async def audit_github_file(file_entry):
                     file_path = file_entry["file_path"]
                     try:
                         current_hash = calculate_file_hash(file_path)
                         cached_audit = sqlite_service.get_audit(file_path)
 
                         if cached_audit and file_entry["hash"] == current_hash:
-                            audited_files_results.append({
+                            return {
                                 "file_path": file_path,
                                 "summary": file_entry["summary"],
                                 "cached": True,
                                 "security_report": cached_audit["security_report"],
                                 "performance_report": cached_audit["performance_report"]
-                            })
-                            continue
+                            }
 
                         db_hints = vector_service.semantic_search(
                             query=f"vulnerabilities or performance issues in {os.path.basename(file_path)}",
@@ -614,26 +617,47 @@ async def api_analyze_github(
                         final_state = await audit_agent_app.ainvoke(initial_scorecard)
                         sec_rep = final_state.get("security_report", "Analysis failed.")
                         perf_rep = final_state.get("performance_report", "Analysis failed.")
-                        sqlite_service.upsert_audit(file_path, sec_rep, perf_rep)
+                        u_diff = final_state.get("unified_diff", "")
+                        c_notes = final_state.get("critic_notes", "")
+                        sqlite_service.upsert_audit(
+                            file_path,
+                            sec_rep,
+                            perf_rep,
+                            unified_diff=u_diff,
+                            critic_notes=c_notes,
+                        )
                         await asyncio.sleep(1.0) # Graceful pacing to preserve provider RPM limits
 
-                        audited_files_results.append({
+                        return {
                             "file_path": os.path.relpath(file_path, local_repo_path),
                             "summary": file_entry["summary"],
                             "cached": False,
                             "security_report": sec_rep,
-                            "performance_report": perf_rep
-                        })
+                            "performance_report": perf_rep,
+                            "unified_diff": u_diff,
+                            "critic_notes": c_notes,
+                        }
                     except Exception as ex:
-                        audited_files_results.append({
+                        return {
                             "file_path": os.path.relpath(file_path, local_repo_path),
                             "error": str(ex)
-                        })
+                        }
+
+                sem = asyncio.Semaphore(3)
+
+                async def bounded_github_audit(file_entry):
+                    async with sem:
+                        return await audit_github_file(file_entry)
+
+                audited_files_results = list(
+                    await asyncio.gather(*(bounded_github_audit(fe) for fe in high_imp_files))
+                )
 
             return {
                 "status": "success",
                 "source": github_url,
-                "local_clone": local_repo_path,
+                "local_clone": None if cleanup_clone else local_repo_path,
+                "cleaned_up": cleanup_clone,
                 "repository": repo_data["name"],
                 "summary": repo_data["summary"],
                 "total_files": repo_data["file_count"],
@@ -642,6 +666,9 @@ async def api_analyze_github(
             }
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"GitHub repository analysis failed: {str(e)}")
+        finally:
+            if cleanup_clone and os.path.exists(local_repo_path):
+                shutil.rmtree(local_repo_path, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
