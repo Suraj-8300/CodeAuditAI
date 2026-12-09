@@ -5,6 +5,8 @@ from typing import List, Dict, Any, Tuple
 from app.services.sqlite_db import SQLiteStorageService
 from app.services.vector_db import VectorStorageService
 from app.services.llm_client import safe_invoke
+from app.services.ast_analyzer import ASTAnalyzer
+from app.services.call_graph import CallGraphService
 
 # Standard folders and extensions to ignore
 IGNORE_FOLDERS = {
@@ -16,7 +18,15 @@ IGNORE_FOLDERS = {
 IGNORE_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", 
     ".zip", ".tar", ".gz", ".rar", ".pdf", ".db", ".sqlite", 
-    ".sqlite3", ".pyc", ".woff", ".woff2", ".eot", ".ttf", ".sarif"
+    ".sqlite3", ".pyc", ".woff", ".woff2", ".eot", ".ttf", ".sarif",
+    ".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der"
+}
+
+# Sensitive files that must NEVER be indexed or sent to external LLMs
+SENSITIVE_FILENAMES = {
+    ".env", ".env.local", ".env.development", ".env.production", ".env.test",
+    "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", "secrets.json",
+    "service-account.json", ".npmrc", ".pypirc", ".netrc"
 }
 
 # Files that should never be classified as High importance (saves audit tokens)
@@ -24,7 +34,12 @@ LOW_VALUE_FILENAMES = {
     ".gitignore", ".editorconfig", ".prettierrc", ".eslintrc", 
     ".eslintrc.js", ".eslintrc.json", "package-lock.json", "yarn.lock",
     "pnpm-lock.yaml", ".npmrc", ".nvmrc", "LICENSE", "LICENSE.md",
-    "CHANGELOG.md", "CONTRIBUTING.md", ".dockerignore", "Makefile"
+    "CHANGELOG.md", "CONTRIBUTING.md", ".dockerignore", "Makefile",
+    "README.md", "INFO.md", "requirements.txt", "pyproject.toml"
+}
+
+LOW_VALUE_EXTENSIONS = {
+    ".md", ".txt", ".rst", ".lock"
 }
 
 class RepositoryMapperService:
@@ -53,6 +68,11 @@ class RepositoryMapperService:
         if any(part in IGNORE_FOLDERS for part in parts):
             return True
             
+        # Check sensitive files (never index or send secrets to LLMs)
+        basename = os.path.basename(file_path)
+        if basename in SENSITIVE_FILENAMES or basename.startswith(".env."):
+            return True
+
         # Check extension
         _, ext = os.path.splitext(file_path)
         if ext.lower() in IGNORE_EXTENSIONS:
@@ -69,10 +89,11 @@ class RepositoryMapperService:
 
     def _clamp_importance(self, filename: str, importance: str) -> str:
         """
-        Prevents low-value files from being marked High, regardless of LLM output.
+        Prevents low-value or documentation files from being marked High, regardless of LLM output.
         This directly saves audit tokens since only High files get fully audited.
         """
-        if filename in LOW_VALUE_FILENAMES:
+        _, ext = os.path.splitext(filename)
+        if filename in LOW_VALUE_FILENAMES or ext.lower() in LOW_VALUE_EXTENSIONS:
             return "Low"
         return importance
 
@@ -208,6 +229,10 @@ class RepositoryMapperService:
                         importance=importance,
                         language=language
                     )
+
+                    # Extract and store AST symbols
+                    ast_info = ASTAnalyzer.analyze_file(file_path)
+                    self.sqlite.replace_file_symbols(repo_path, file_path, ast_info.get("symbols", []))
                     
                     # Re-index in Vector DB (delete old index first to avoid duplicate chunks)
                     self.vector_db.delete_file_index(file_path)
@@ -236,11 +261,21 @@ class RepositoryMapperService:
         # Update the repo summary in DB
         repo_summary = f"Codebase '{repo_name}' with {len(repo_files)} analyzed source files."
         self.sqlite.upsert_repository(repo_path, repo_name, repo_summary)
-        
+
+        # Build dependency & call graph across active files
+        file_paths_for_graph = [f["file_path"] for f in repo_files if os.path.exists(f["file_path"])]
+        call_graph = CallGraphService.build_graph(repo_path, file_paths_for_graph)
+
+        if call_graph.get("high_centrality"):
+            repo_map_str += f"\nHigh-Centrality Modules: {', '.join(call_graph['high_centrality'])}\n"
+        if call_graph.get("taint_paths"):
+            repo_map_str += f"Entry-to-Sink Paths Detected: {len(call_graph['taint_paths'])}\n"
+
         return {
             "name": repo_name,
             "path": repo_path,
             "summary": repo_summary,
             "file_count": len(repo_files),
-            "repo_map_string": repo_map_str
+            "repo_map_string": repo_map_str,
+            "call_graph": call_graph,
         }

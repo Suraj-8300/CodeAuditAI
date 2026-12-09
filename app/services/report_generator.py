@@ -13,14 +13,27 @@ from datetime import datetime
 
 
 def _extract_rating(security_report: str) -> str:
-    """Extracts [CRITICAL], [WARNING], or [SAFE] rating."""
-    if "[CRITICAL]" in security_report:
-        return "CRITICAL"
-    elif "[WARNING]" in security_report:
-        return "WARNING"
-    elif "[SAFE]" in security_report:
-        return "SAFE"
+    """Extracts final [CRITICAL], [WARNING], or [SAFE] rating from the report."""
+    if not security_report:
+        return "UNKNOWN"
+    # Prefer the explicit Overall Rating line if present
+    overall_match = re.search(
+        r"(?:Overall\s+Rating|Final\s+Rating)[^\n]*\[(CRITICAL|WARNING|SAFE)\]",
+        security_report,
+        re.IGNORECASE,
+    )
+    if overall_match:
+        return overall_match.group(1).upper()
+    # Otherwise take the last bracketed rating token in the report
+    matches = re.findall(r"\[(CRITICAL|WARNING|SAFE)\]", security_report)
+    if matches:
+        return matches[-1].upper()
     return "UNKNOWN"
+
+
+def _escape_md_inline(value: str) -> str:
+    """Sanitizes strings embedded into Markdown inline code or headings."""
+    return str(value or "").replace("`", "'").replace("\r", " ").replace("\n", " ")
 
 
 def generate_markdown_report(
@@ -77,8 +90,8 @@ def generate_markdown_report(
         f"",
         f"## 📋 Executive Overview",
         f"",
-        f"- **Target Repository:** `{repo_name}`",
-        f"- **Location / Source:** `{repo_path}`",
+        f"- **Target Repository:** `{_escape_md_inline(repo_name)}`",
+        f"- **Location / Source:** `{_escape_md_inline(repo_path)}`",
         f"- **Audited Source Files:** `{total_files}`",
         f"- **Overall Risk Posture:** **{overall_status}**",
         f"",

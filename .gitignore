@@ -3,6 +3,10 @@ venv/
 .env
 __pycache__/
 *.db
+*.db-shm
+*.db-wal
 app/services/chroma_storage/
 learning/chroma_db_storage/
 cloned_repos/
+gemini.md
+explain.md

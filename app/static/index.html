@@ -1059,9 +1059,9 @@ jobs:
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-google-greyBorder dark:border-google-darkBorder shrink-0">
           <div>
             <h2 class="text-sm sm:text-base font-bold text-[#202124] dark:text-white">Executive Compliance & Audit Reports</h2>
-            <p class="text-xs text-google-greyText dark:text-slate-400">1-click downloads for OASIS SARIF v2.1.0 and Markdown compliance scorecards.</p>
+            <p class="text-xs text-google-greyText dark:text-slate-400">1-click downloads for OASIS SARIF v2.1.0, Markdown scorecards, unified git diffs, and call-graph metrics.</p>
           </div>
-          <div class="flex items-center space-x-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
             <button onclick="downloadReport('markdown')" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs transition flex items-center space-x-1.5 shadow-sm">
               <i class="fa-solid fa-file-arrow-down"></i>
               <span>Download MD</span>
@@ -1069,6 +1069,14 @@ jobs:
             <button onclick="downloadReport('sarif')" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs transition flex items-center space-x-1.5 shadow-sm">
               <i class="fa-solid fa-shield-virus"></i>
               <span>Download SARIF</span>
+            </button>
+            <button onclick="downloadReport('patch')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs transition flex items-center space-x-1.5 shadow-sm">
+              <i class="fa-solid fa-code-compare"></i>
+              <span>Download .patch</span>
+            </button>
+            <button onclick="renderCallGraphSummary()" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs transition flex items-center space-x-1.5 shadow-sm">
+              <i class="fa-solid fa-diagram-project"></i>
+              <span>Call Graph</span>
             </button>
           </div>
         </div>
@@ -1867,17 +1875,61 @@ ${data.audit_results.performance_analysis}
 
     function downloadReport(format) {
       const repoPath = currentRepoData ? currentRepoData.path : './';
-      let url = format === 'markdown' 
-        ? `/export/markdown?repo_path=${encodeURIComponent(repoPath)}`
-        : `/export/sarif?repo_path=${encodeURIComponent(repoPath)}`;
-      
+      let url = `/export/sarif?repo_path=${encodeURIComponent(repoPath)}`;
+      let ext = 'sarif';
+      if (format === 'markdown') {
+        url = `/export/markdown?repo_path=${encodeURIComponent(repoPath)}`;
+        ext = 'md';
+      } else if (format === 'patch') {
+        url = `/export/patch?repo_path=${encodeURIComponent(repoPath)}`;
+        ext = 'patch';
+      }
+
       const a = document.createElement('a');
       a.href = url;
-      a.download = `codeaudit_${format}.${format === 'markdown' ? 'md' : 'sarif'}`;
+      a.download = `codeaudit_${format}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      showToast(`Downloading ${format.toUpperCase()} compliance report...`);
+      showToast(`Downloading ${format.toUpperCase()} artifact...`);
+    }
+
+    async function renderCallGraphSummary() {
+      const container = document.getElementById('report-preview-content');
+      const repoPath = currentRepoData ? currentRepoData.path : './';
+      container.innerHTML = `<p class="text-slate-400">Building cross-file dependency & call graph...</p>`;
+      try {
+        const res = await fetch(`/api/graph?repo_path=${encodeURIComponent(repoPath)}`);
+        if (!res.ok) {
+          container.innerHTML = `<p class="text-red-500">Failed to load call graph.</p>`;
+          return;
+        }
+        const data = await res.json();
+        const g = data.graph || {};
+        const hubs = (g.high_centrality || []).map(h => `<code>${h}</code>`).join(', ') || 'None';
+        const entries = (g.entry_points || []).map(e => `<code>${e}</code>`).join(', ') || 'None';
+        const pathsHtml = (g.taint_paths || []).length
+          ? `<ul>${g.taint_paths.map(p => `<li><code>${p.path.join(' → ')}</code> (sinks: <code>${p.sinks.join(', ')}</code>)</li>`).join('')}</ul>`
+          : '<p>No entry-to-sink taint paths detected.</p>';
+        const rowsHtml = (g.nodes || []).slice(0, 20).map(n =>
+          `<tr><td><code>${n.id}</code></td><td>${n.symbols}</td><td>${n.in_degree}</td><td>${n.out_degree}</td><td>${n.static_findings}</td></tr>`
+        ).join('');
+        container.innerHTML = DOMPurify.sanitize(`
+          <h3>Cross-File Dependency & Call Graph</h3>
+          <p><strong>Modules:</strong> ${g.node_count || 0} &nbsp;|&nbsp; <strong>Import Edges:</strong> ${g.edge_count || 0}</p>
+          <p><strong>High-Centrality Hubs:</strong> ${hubs}</p>
+          <p><strong>Entry Points:</strong> ${entries}</p>
+          <h4>Entry-to-Sink Paths</h4>
+          ${pathsHtml}
+          <h4>Module Centrality & AST Pre-Pass Alerts</h4>
+          <table>
+            <thead><tr><th>Module</th><th>Symbols</th><th>In-Degree</th><th>Out-Degree</th><th>AST Alerts</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        `);
+      } catch (err) {
+        container.innerHTML = `<p class="text-red-500">Error loading call graph: ${err}</p>`;
+      }
     }
 
     function loadSampleSnippet() {

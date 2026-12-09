@@ -6,20 +6,43 @@ from typing import TypedDict, List, Dict, Any
 from langgraph.graph import StateGraph, START, END
 from app.services.llm_client import safe_invoke, get_message_text
 from app.services.language_detector import detect_language, get_language_audit_hints, get_lang_fence
+from app.services.ast_analyzer import ASTAnalyzer
+from app.utils.diff_builder import extract_code_blocks, build_unified_diff
 
 logger = logging.getLogger(__name__)
 
 # Define our Shared Graph State Architecture
-class AuditState(TypedDict):
+class AuditState(TypedDict, total=False):
     file_path: str               # The target file path
     source_code: str             # The code content being analyzed
     repo_path: str               # Root directory path of the repo
     repo_map: str                # Global repository structure and file roles
     retrieved_context: List[str] # Vector database clue hits
+    ast_context: str             # Compressed AST skeleton & deterministic pre-pass findings
+    blast_radius: str            # Call-graph callers/callees/taint-path summary
     security_draft: str          # Preliminary report from the security node
     performance_draft: str       # Preliminary report from the performance node
     security_report: str         # Final reconciled security report
     performance_report: str      # Final reconciled performance report
+    unified_diff: str            # Unified git diff patch for proposed remediation
+    critic_notes: str            # Deterministic AST/syntax verification summary
+
+
+def _build_ast_prepass_context(file_path: str, source_code: str) -> str:
+    """Runs ASTAnalyzer deterministic pre-pass and formats skeleton + static findings."""
+    analysis = ASTAnalyzer.analyze_file(file_path, source_code)
+    parts: List[str] = []
+    if analysis.get("static_findings"):
+        parts.append("Deterministic AST Pre-Pass Alerts:")
+        for f in analysis["static_findings"]:
+            parts.append(f"  - [{f['severity']}] {f['cwe']} (line {f['line']}): {f['message']}")
+    if analysis.get("sinks"):
+        parts.append(f"Sensitive Sinks Detected: {', '.join(analysis['sinks'][:10])}")
+    if analysis.get("entry_points"):
+        parts.append(f"Entry Points in File: {', '.join(analysis['entry_points'][:10])}")
+    if analysis.get("skeleton"):
+        parts.append("File AST Skeleton:\n" + analysis["skeleton"][:1500])
+    return "\n".join(parts) if parts else "No deterministic AST alerts."
 
 
 # Node #1: The Security Auditor Agent
@@ -29,6 +52,8 @@ async def security_auditor_node(state: AuditState) -> Dict[str, Any]:
     code_to_review = state["source_code"]
     repo_context = state.get("repo_map", "No global repository context provided.")
     clues = "\n".join(state.get("retrieved_context", []))
+    ast_ctx = state.get("ast_context") or _build_ast_prepass_context(state["file_path"], code_to_review)
+    blast_ctx = state.get("blast_radius", "")
 
     language = detect_language(state["file_path"])
     hints = get_language_audit_hints(language)
@@ -40,6 +65,10 @@ async def security_auditor_node(state: AuditState) -> Dict[str, Any]:
         "--- Repository Map ---\n"
         f"{repo_context}\n"
         "----------------------\n\n"
+        "--- AST Pre-Pass & Structural Context ---\n"
+        f"{ast_ctx}\n"
+        f"{('Call-Graph Blast Radius:\n' + blast_ctx) if blast_ctx else ''}\n"
+        "-----------------------------------------\n\n"
         "Here are relevant database code clues from across the codebase:\n"
         "--- Code Database Clues ---\n"
         f"{clues}\n"
@@ -72,6 +101,7 @@ async def performance_critic_node(state: AuditState) -> Dict[str, Any]:
     code_to_review = state["source_code"]
     repo_context = state.get("repo_map", "No global repository context provided.")
     clues = "\n".join(state.get("retrieved_context", []))
+    ast_ctx = state.get("ast_context") or _build_ast_prepass_context(state["file_path"], code_to_review)
 
     language = detect_language(state["file_path"])
     hints = get_language_audit_hints(language)
@@ -83,6 +113,9 @@ async def performance_critic_node(state: AuditState) -> Dict[str, Any]:
         "--- Repository Map ---\n"
         f"{repo_context}\n"
         "----------------------\n\n"
+        "--- AST Structural Context ---\n"
+        f"{ast_ctx}\n"
+        "------------------------------\n\n"
         "Here are relevant database code clues from across the codebase:\n"
         "--- Code Database Clues ---\n"
         f"{clues}\n"
@@ -210,6 +243,48 @@ def _parse_reconciled_json(raw: str, default_sec: str, default_perf: str) -> tup
     return sec, perf
 
 
+# Node #4: Deterministic Patch Generator & Critic Verification Node
+async def patch_and_critic_node(state: AuditState) -> Dict[str, Any]:
+    """
+    Extracts proposed remediation code blocks, validates their syntax via AST/brace
+    checks, and builds a standard unified git diff patch.
+    """
+    file_path = state["file_path"]
+    source_code = state.get("source_code", "")
+    repo_path = state.get("repo_path")
+    sec_report = state.get("security_report", "")
+    perf_report = state.get("performance_report", "")
+
+    blocks = extract_code_blocks(sec_report) + extract_code_blocks(perf_report)
+    valid_blocks: List[str] = []
+    critic_warnings: List[str] = []
+
+    for idx, blk in enumerate(blocks, start=1):
+        ok, err = ASTAnalyzer.validate_code_syntax(blk, file_path)
+        if ok:
+            valid_blocks.append(blk)
+        else:
+            critic_warnings.append(f"Block #{idx} failed syntax verification: {err}")
+
+    unified_diff = ""
+    if valid_blocks:
+        # Use the most comprehensive valid remediation block (largest non-trivial block)
+        best_block = max(valid_blocks, key=len)
+        unified_diff = build_unified_diff(source_code, best_block, file_path, repo_root=repo_path)
+
+    if critic_warnings:
+        critic_notes = "Critic Verification Warnings:\n" + "\n".join(f"- {w}" for w in critic_warnings)
+    elif valid_blocks:
+        critic_notes = f"Critic Verified: {len(valid_blocks)} remediation block(s) passed syntax validation."
+    else:
+        critic_notes = "Critic Verified: No code patch blocks required."
+
+    return {
+        "unified_diff": unified_diff,
+        "critic_notes": critic_notes,
+    }
+
+
 # --- Wiring the Collaborative Architecture ---
 
 workflow = StateGraph(AuditState)
@@ -218,15 +293,17 @@ workflow = StateGraph(AuditState)
 workflow.add_node("security_agent", security_auditor_node)
 workflow.add_node("performance_agent", performance_critic_node)
 workflow.add_node("reconciler_agent", joint_reconciler_node)
+workflow.add_node("patch_critic_agent", patch_and_critic_node)
 
-# Parallel execution path (Fan-out / Fan-in)
+# Parallel execution path (Fan-out / Fan-in) -> Reconciler -> Patch & Critic
 workflow.add_edge(START, "security_agent")
 workflow.add_edge(START, "performance_agent")
 
 workflow.add_edge("security_agent", "reconciler_agent")
 workflow.add_edge("performance_agent", "reconciler_agent")
 
-workflow.add_edge("reconciler_agent", END)
+workflow.add_edge("reconciler_agent", "patch_critic_agent")
+workflow.add_edge("patch_critic_agent", END)
 
 # Compile into executable graph
 audit_agent_app = workflow.compile()

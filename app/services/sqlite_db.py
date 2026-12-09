@@ -43,14 +43,40 @@ class SQLiteStorageService:
                 )
             """)
             
-            # Audits Table (Security & Performance cached reports)
+            # Audits Table (Security & Performance cached reports + diff/critic)
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS audits (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     file_path TEXT UNIQUE,
                     security_report TEXT,
                     performance_report TEXT,
+                    unified_diff TEXT DEFAULT '',
+                    critic_notes TEXT DEFAULT '',
                     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Backward-compatible migration for existing databases
+            existing_cols = {
+                row[1] for row in cursor.execute("PRAGMA table_info(audits)").fetchall()
+            }
+            if "unified_diff" not in existing_cols:
+                cursor.execute("ALTER TABLE audits ADD COLUMN unified_diff TEXT DEFAULT ''")
+            if "critic_notes" not in existing_cols:
+                cursor.execute("ALTER TABLE audits ADD COLUMN critic_notes TEXT DEFAULT ''")
+
+            # AST Symbols Table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS symbols (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    repo_path TEXT,
+                    file_path TEXT,
+                    name TEXT,
+                    symbol_type TEXT,
+                    signature TEXT,
+                    start_line INTEGER,
+                    end_line INTEGER,
+                    is_entry_point INTEGER DEFAULT 0
                 )
             """)
             
@@ -58,6 +84,8 @@ class SQLiteStorageService:
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_files_repo_path ON files(repo_path);")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_files_path ON files(file_path);")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_audits_path ON audits(file_path);")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_symbols_repo ON symbols(repo_path);")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);")
             
             conn.commit()
 
@@ -117,6 +145,7 @@ class SQLiteStorageService:
                 DELETE FROM audits 
                 WHERE file_path IN (SELECT file_path FROM files WHERE repo_path = ?)
             """, (repo_path,))
+            cursor.execute("DELETE FROM symbols WHERE repo_path = ?", (repo_path,))
             cursor.execute("DELETE FROM files WHERE repo_path = ?", (repo_path,))
             cursor.execute("DELETE FROM repositories WHERE path = ?", (repo_path,))
             conn.commit()
@@ -153,20 +182,78 @@ class SQLiteStorageService:
             cursor.execute("SELECT * FROM files WHERE repo_path = ?", (repo_path,))
             return [dict(row) for row in cursor.fetchall()]
 
+    # --- Symbol Operations ---
+
+    def replace_file_symbols(self, repo_path: str, file_path: str, symbols: List[Dict[str, Any]]):
+        """Replaces stored AST symbols for a given file."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM symbols WHERE file_path = ?", (file_path,))
+            for sym in symbols:
+                cursor.execute(
+                    """
+                    INSERT INTO symbols (repo_path, file_path, name, symbol_type, signature, start_line, end_line, is_entry_point)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        repo_path,
+                        file_path,
+                        sym.get("name", ""),
+                        sym.get("symbol_type", "function"),
+                        sym.get("signature", ""),
+                        sym.get("start_line", 0),
+                        sym.get("end_line", 0),
+                        1 if sym.get("is_entry_point") else 0,
+                    ),
+                )
+            conn.commit()
+
+    def get_repo_symbols(self, repo_path: str) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM symbols WHERE repo_path = ?", (repo_path,))
+            return [dict(row) for row in cursor.fetchall()]
+
+    def get_file_symbols(self, file_path: str) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM symbols WHERE file_path = ?", (file_path,))
+            return [dict(row) for row in cursor.fetchall()]
+
     # --- Audit Operations ---
 
-    def upsert_audit(self, file_path: str, security_report: str, performance_report: str):
+    def upsert_audit(
+        self,
+        file_path: str,
+        security_report: str,
+        performance_report: str,
+        unified_diff: str = "",
+        critic_notes: str = "",
+    ):
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
-                INSERT INTO audits (file_path, security_report, performance_report, timestamp)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                INSERT INTO audits (file_path, security_report, performance_report, unified_diff, critic_notes, timestamp)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 ON CONFLICT(file_path) DO UPDATE SET
                     security_report=excluded.security_report,
                     performance_report=excluded.performance_report,
+                    unified_diff=excluded.unified_diff,
+                    critic_notes=excluded.critic_notes,
                     timestamp=CURRENT_TIMESTAMP
-            """, (file_path, security_report, performance_report))
+            """, (file_path, security_report, performance_report, unified_diff, critic_notes))
             conn.commit()
+
+    def get_repo_audits(self, repo_path: str) -> List[Dict[str, Any]]:
+        """Returns all cached audits belonging to files in a repository."""
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT a.* FROM audits a
+                INNER JOIN files f ON f.file_path = a.file_path
+                WHERE f.repo_path = ?
+            """, (repo_path,))
+            return [dict(row) for row in cursor.fetchall()]
 
     def get_audit(self, file_path: str) -> Optional[Dict[str, Any]]:
         with self._get_connection() as conn:

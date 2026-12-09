@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import uuid
 import shutil
 import hashlib
@@ -7,7 +8,7 @@ import asyncio
 import subprocess
 from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from app.services.sqlite_db import SQLiteStorageService
@@ -18,6 +19,8 @@ from app.services.language_detector import detect_language
 from app.services.sarif_exporter import generate_sarif_report
 from app.services.report_generator import generate_markdown_report
 from app.services.llm_client import byok_manager
+from app.services.call_graph import CallGraphService
+from app.services.ast_analyzer import ASTAnalyzer
 
 # Local directory where GitHub repos are cloned into
 CLONED_REPOS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "cloned_repos")
@@ -53,8 +56,8 @@ def get_repo_lock(path: str) -> asyncio.Lock:
 
 
 def calculate_file_hash(file_path: str) -> str:
-    """Computes MD5 hash of a file."""
-    hasher = hashlib.md5()
+    """Computes SHA-256 hash of a file (matching RepositoryMapperService)."""
+    hasher = hashlib.sha256()
     with open(file_path, "rb") as f:
         for chunk in iter(lambda: f.read(4096), b""):
             hasher.update(chunk)
@@ -281,7 +284,9 @@ async def api_analyze_file(file_path: str):
                 "cached": True,
                 "audit_results": {
                     "security_analysis": cached_audit["security_report"],
-                    "performance_analysis": cached_audit["performance_report"]
+                    "performance_analysis": cached_audit["performance_report"],
+                    "unified_diff": cached_audit.get("unified_diff", ""),
+                    "critic_notes": cached_audit.get("critic_notes", ""),
                 }
             }
 
@@ -293,13 +298,20 @@ async def api_analyze_file(file_path: str):
         updated_meta = sqlite_service.get_file_metadata(clean_path)
         file_role = updated_meta["summary"] if updated_meta else ""
         
-        # 3. Retrieve database semantic clues
+        # 3. Retrieve database semantic clues & call-graph blast radius
         print(f"🔍 [Pipeline] Querying semantic context vectors for: {clean_path}")
         db_hints = vector_service.semantic_search(
             query=f"vulnerabilities or performance issues in {os.path.basename(clean_path)}", 
             limit=3
         )
         context_strings = [hit["content"] for hit in db_hints]
+
+        rel_file = os.path.relpath(clean_path, repo_data["path"])
+        blast_info = CallGraphService.get_file_blast_radius(repo_data.get("call_graph", {}), rel_file)
+        blast_summary = (
+            f"Imported by: {', '.join(blast_info['imported_by']) or 'None'} | "
+            f"Imports: {', '.join(blast_info['imports']) or 'None'}"
+        )
 
         with open(clean_path, "r", encoding="utf-8", errors="ignore") as f:
             source_code = f.read()
@@ -310,10 +322,13 @@ async def api_analyze_file(file_path: str):
             "repo_path": repo_root,
             "repo_map": repo_data["repo_map_string"],
             "retrieved_context": context_strings,
+            "blast_radius": blast_summary,
             "security_draft": "",
             "performance_draft": "",
             "security_report": "",
-            "performance_report": ""
+            "performance_report": "",
+            "unified_diff": "",
+            "critic_notes": "",
         }
 
         print("🚀 [Pipeline] Invoking upgraded LangGraph Multi-Agent Engine...")
@@ -321,11 +336,19 @@ async def api_analyze_file(file_path: str):
 
         security_report = final_state.get("security_report", "Analysis failed.")
         performance_report = final_state.get("performance_report", "Analysis failed.")
+        unified_diff = final_state.get("unified_diff", "")
+        critic_notes = final_state.get("critic_notes", "")
 
         # 4. Save audit results to database cache
-        sqlite_service.upsert_audit(clean_path, security_report, performance_report)
+        sqlite_service.upsert_audit(
+            clean_path,
+            security_report,
+            performance_report,
+            unified_diff=unified_diff,
+            critic_notes=critic_notes,
+        )
         
-        # Double check that MD5 hash is stored correctly
+        # Double check that SHA-256 hash is stored correctly
         sqlite_service.upsert_file_metadata(
             repo_path=repo_root,
             file_path=clean_path,
@@ -341,7 +364,9 @@ async def api_analyze_file(file_path: str):
             "cached": False,
             "audit_results": {
                 "security_analysis": security_report,
-                "performance_analysis": performance_report
+                "performance_analysis": performance_report,
+                "unified_diff": unified_diff,
+                "critic_notes": critic_notes,
             }
         }
 
@@ -406,7 +431,7 @@ async def api_analyze_repository(
                         initial_scorecard = {
                             "file_path": file_path,
                             "source_code": source_code,
-                            "repo_path": repo_path,
+                            "repo_path": clean_repo,
                             "repo_map": repo_data["repo_map_string"],
                             "retrieved_context": context_strings,
                             "security_draft": "",
@@ -418,8 +443,16 @@ async def api_analyze_repository(
                         final_state = await audit_agent_app.ainvoke(initial_scorecard)
                         sec_rep = final_state.get("security_report", "Analysis failed.")
                         perf_rep = final_state.get("performance_report", "Analysis failed.")
+                        u_diff = final_state.get("unified_diff", "")
+                        c_notes = final_state.get("critic_notes", "")
                         
-                        sqlite_service.upsert_audit(file_path, sec_rep, perf_rep)
+                        sqlite_service.upsert_audit(
+                            file_path,
+                            sec_rep,
+                            perf_rep,
+                            unified_diff=u_diff,
+                            critic_notes=c_notes,
+                        )
                         await asyncio.sleep(1.0) # Graceful pacing to preserve provider RPM limits
                         
                         return {
@@ -427,7 +460,9 @@ async def api_analyze_repository(
                             "summary": file_entry["summary"],
                             "cached": False,
                             "security_report": sec_rep,
-                            "performance_report": perf_rep
+                            "performance_report": perf_rep,
+                            "unified_diff": u_diff,
+                            "critic_notes": c_notes,
                         }
                     except Exception as ex:
                         return {
@@ -436,10 +471,16 @@ async def api_analyze_repository(
                             "error": str(ex)
                         }
                 
-                # Execute sequentially to protect rate limit bounds
-                for file_entry in high_imp_files:
-                    res = await audit_single_file(file_entry)
-                    audited_files_results.append(res)
+                # Execute with bounded concurrency (max 3 parallel) to speed up audits while protecting rate limits
+                sem = asyncio.Semaphore(3)
+
+                async def bounded_audit(file_entry):
+                    async with sem:
+                        return await audit_single_file(file_entry)
+
+                audited_files_results = list(
+                    await asyncio.gather(*(bounded_audit(fe) for fe in high_imp_files))
+                )
                     
             return {
                 "status": "success",
@@ -1097,3 +1138,140 @@ def api_export_markdown(repo_path: Optional[str] = None):
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Markdown report export failed: {str(e)}")
+
+
+# ---------------------------------------------------------------------------
+# GET /api/graph — Cross-File Dependency & Call-Graph JSON
+# ---------------------------------------------------------------------------
+
+@app.get("/api/graph")
+def api_get_call_graph(repo_path: str = Query(..., description="Local repository path")):
+    """
+    Builds and returns the directed module dependency & call graph for a repository,
+    including high-centrality hubs, entry points, and entry-to-sink taint paths.
+    """
+    clean_repo = sanitize_input_path(repo_path)
+    if not os.path.exists(clean_repo) or not os.path.isdir(clean_repo):
+        raise HTTPException(status_code=404, detail=f"Repository directory not found: {repo_path}")
+
+    repo_files = sqlite_service.get_repo_files(clean_repo)
+    file_paths = [f["file_path"] for f in repo_files if os.path.exists(f["file_path"])]
+    if not file_paths:
+        # Fallback filesystem walk if repo hasn't been mapped yet
+        for root, dirs, files in os.walk(clean_repo):
+            dirs[:] = [d for d in dirs if d not in {".git", ".venv", "venv", "node_modules", "__pycache__"}]
+            for fname in files:
+                if fname.endswith((".py", ".js", ".ts", ".go", ".java", ".rs", ".c", ".cpp", ".php")):
+                    file_paths.append(os.path.join(root, fname))
+
+    graph = CallGraphService.build_graph(clean_repo, file_paths)
+    return {"status": "success", "graph": graph}
+
+
+# ---------------------------------------------------------------------------
+# GET /export/patch — Unified Git Diff .patch Exporter
+# ---------------------------------------------------------------------------
+
+@app.get("/export/patch")
+def api_export_patch(
+    file_path: Optional[str] = Query(default=None, description="Specific file path to export patch for"),
+    repo_path: Optional[str] = Query(default=None, description="Repository path to export all patches for"),
+):
+    """
+    Exports unified git diff patches generated by the Patch & Critic agent.
+    """
+    patches: List[str] = []
+    filename = "codeaudit_fixes.patch"
+
+    if file_path:
+        clean_file = sanitize_input_path(file_path)
+        audit = sqlite_service.get_audit(clean_file)
+        if not audit:
+            raise HTTPException(status_code=404, detail=f"No cached audit found for: {file_path}")
+        diff_text = audit.get("unified_diff", "")
+        if diff_text:
+            patches.append(diff_text)
+        filename = f"{os.path.basename(clean_file)}.patch"
+    elif repo_path:
+        clean_repo = sanitize_input_path(repo_path)
+        audits = sqlite_service.get_repo_audits(clean_repo)
+        for a in audits:
+            if a.get("unified_diff"):
+                patches.append(a["unified_diff"])
+        filename = f"{os.path.basename(clean_repo.rstrip(os.sep))}_fixes.patch"
+    else:
+        raise HTTPException(status_code=400, detail="Provide either file_path or repo_path.")
+
+    combined = "\n".join(patches) if patches else "# No unified diff patches generated for the selected target.\n"
+    return PlainTextResponse(
+        content=combined,
+        media_type="text/x-diff",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/analyze/stream — Real-Time SSE Streaming Audit
+# ---------------------------------------------------------------------------
+
+@app.get("/api/analyze/stream")
+async def api_analyze_stream(file_path: str = Query(..., description="Local file path to audit with SSE progress")):
+    """
+    Streams real-time LangGraph node transitions via Server-Sent Events (SSE)
+    while executing the multi-agent audit pipeline on a target file.
+    """
+    clean_path = sanitize_input_path(file_path)
+    if not os.path.exists(clean_path) or not os.path.isfile(clean_path):
+        raise HTTPException(status_code=404, detail=f"Target file not found: {file_path}")
+
+    async def event_generator():
+        try:
+            yield f"data: {json.dumps({'stage': 'ast_prepass', 'message': 'Running AST pre-pass & structural mapping...'})}\n\n"
+            repo_root = find_repo_root(clean_path)
+            repo_data = await repo_mapper.map_repository(repo_root)
+
+            with open(clean_path, "r", encoding="utf-8", errors="ignore") as f:
+                source_code = f.read()
+
+            db_hints = vector_service.semantic_search(
+                query=f"vulnerabilities or performance issues in {os.path.basename(clean_path)}",
+                limit=3,
+            )
+            context_strings = [hit["content"] for hit in db_hints]
+            rel_file = os.path.relpath(clean_path, repo_data["path"])
+            blast_info = CallGraphService.get_file_blast_radius(repo_data.get("call_graph", {}), rel_file)
+            blast_summary = (
+                f"Imported by: {', '.join(blast_info['imported_by']) or 'None'} | "
+                f"Imports: {', '.join(blast_info['imports']) or 'None'}"
+            )
+
+            initial_state = {
+                "file_path": clean_path,
+                "source_code": source_code,
+                "repo_path": repo_root,
+                "repo_map": repo_data["repo_map_string"],
+                "retrieved_context": context_strings,
+                "blast_radius": blast_summary,
+            }
+
+            final_state: Dict[str, Any] = {}
+            async for event in audit_agent_app.astream(initial_state):
+                for node_name, node_output in event.items():
+                    if isinstance(node_output, dict):
+                        final_state.update(node_output)
+                    yield f"data: {json.dumps({'stage': node_name, 'message': f'Completed {node_name}'})}\n\n"
+
+            sec_rep = final_state.get("security_report", "Analysis failed.")
+            perf_rep = final_state.get("performance_report", "Analysis failed.")
+            u_diff = final_state.get("unified_diff", "")
+            c_notes = final_state.get("critic_notes", "")
+
+            sqlite_service.upsert_audit(
+                clean_path, sec_rep, perf_rep, unified_diff=u_diff, critic_notes=c_notes
+            )
+
+            yield f"data: {json.dumps({'stage': 'complete', 'target_file': clean_path, 'security_analysis': sec_rep, 'performance_analysis': perf_rep, 'unified_diff': u_diff, 'critic_notes': c_notes})}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'stage': 'error', 'message': str(exc)})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
