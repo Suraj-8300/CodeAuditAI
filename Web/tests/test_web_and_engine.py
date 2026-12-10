@@ -159,3 +159,31 @@ def test_deterministic_innerhtml_fix_and_safe_clear():
     assert res.findings[0].fixed_snippet == "msg.textContent = userInput;"
     assert "DOMPurify.sanitize" in res.findings[1].fixed_snippet
     assert res.findings[0].hunk_diff and res.findings[1].hunk_diff
+
+
+def test_create_pull_request_endpoint():
+    from unittest.mock import AsyncMock, patch
+    from fastapi.testclient import TestClient
+    from app.main import app, _SESSIONS, SESSION_COOKIE_NAME
+
+    _SESSIONS["pr_sess"] = {"token": "gho_test", "user": {"login": "octocat"}}
+    client = TestClient(app)
+    client.cookies.set(SESSION_COOKIE_NAME, "pr_sess")
+
+    mock_pr = AsyncMock(return_value={"pr_number": 42, "pr_url": "https://github.com/fportantier/vulpy/pull/42"})
+    with patch("app.main.create_fork_and_pr", mock_pr):
+        res = client.post("/api/audit/pr", json={
+            "owner": "fportantier",
+            "repo": "vulpy",
+            "path": "app.py",
+            "branch": "master",
+            "source_code": "import os\nos.system(cmd)\n",
+            "original_snippet": "os.system(cmd)",
+            "fixed_snippet": "subprocess.run([cmd], shell=False)",
+            "pr_title": "fix(CWE-78): OS command injection",
+        })
+    assert res.status_code == 200
+    body = res.json()
+    assert body["applied"] is True
+    assert body["pr"]["pr_number"] == 42
+    assert body["pr"]["pr_url"].endswith("/pull/42")

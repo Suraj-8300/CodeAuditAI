@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from app.github_client import (
     commit_file_update,
+    create_fork_and_pr,
     exchange_oauth_code,
     get_authenticated_user,
     get_file_content,
@@ -112,6 +113,18 @@ class ApplyFixRequest(BaseModel):
     fixed_snippet: str
     commit_message: str = "fix: apply CodeAuditAI remediation"
     commit_to_github: bool = True
+
+
+class CreatePRRequest(BaseModel):
+    owner: str
+    repo: str
+    path: str
+    branch: str
+    source_code: str
+    original_snippet: str
+    fixed_snippet: str
+    pr_title: str = "fix: apply CodeAuditAI security remediation"
+    pr_description: str = ""
 
 
 GITHUB_REPO_RE = re.compile(r"^https://github\.com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/?$")
@@ -842,6 +855,55 @@ async def api_apply_and_commit_fix(request: Request, payload: ApplyFixRequest):
         "updated_content": patch_res.updated_content,
         "unified_diff": patch_res.unified_diff,
         "commit": commit_info,
+    }
+
+
+@app.post("/api/audit/pr")
+async def api_create_pull_request(request: Request, payload: CreatePRRequest):
+    session = _require_session(request)
+    token = session["token"]
+    user_login = session.get("user", {}).get("login")
+    if not user_login:
+        raise HTTPException(status_code=400, detail="GitHub username unavailable in session.")
+
+    patch_res = apply_snippet_fix(
+        file_path=payload.path,
+        source_code=payload.source_code,
+        original_snippet=payload.original_snippet,
+        fixed_snippet=payload.fixed_snippet,
+    )
+    if not patch_res.applied:
+        raise HTTPException(status_code=400, detail=patch_res.error or "Failed to apply patch.")
+
+    fix_branch = f"codeauditai/fix-{uuid.uuid4().hex[:8]}"
+    pr_body = (
+        f"## CodeAuditAI Automated Remediation\n\n"
+        f"- **Target File:** `{payload.path}`\n"
+        f"- **Details:** {payload.pr_description or payload.pr_title}\n\n"
+        f"```diff\n{patch_res.unified_diff}\n```\n"
+    )
+    try:
+        pr_info = await create_fork_and_pr(
+            owner=payload.owner,
+            repo=payload.repo,
+            path=payload.path,
+            base_branch=payload.branch,
+            updated_content=patch_res.updated_content,
+            pr_title=payload.pr_title,
+            pr_body=pr_body,
+            fix_branch=fix_branch,
+            token=token,
+            user_login=user_login,
+        )
+    except httpx.HTTPStatusError as e:
+        _handle_httpx_error(e)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {
+        "applied": True,
+        "unified_diff": patch_res.unified_diff,
+        "pr": pr_info,
     }
 
 

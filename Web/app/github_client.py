@@ -216,3 +216,88 @@ async def commit_file_update(
             "html_url": data.get("commit", {}).get("html_url"),
             "new_file_sha": data.get("content", {}).get("sha"),
         }
+
+
+async def create_fork_and_pr(
+    owner: str,
+    repo: str,
+    path: str,
+    base_branch: str,
+    updated_content: str,
+    pr_title: str,
+    pr_body: str,
+    fix_branch: str,
+    token: str,
+    user_login: str,
+) -> Dict[str, Any]:
+    """Forks repo if needed, creates a fix branch, commits patched file, and opens a GitHub PR."""
+    import asyncio
+
+    hdrs = _headers(token)
+    same_owner = owner.lower() == user_login.lower()
+    fork_owner = owner if same_owner else user_login
+
+    async with httpx.AsyncClient(timeout=25.0) as client:
+        if not same_owner:
+            fr = await client.post(f"{GITHUB_API}/repos/{owner}/{repo}/forks", headers=hdrs)
+            if fr.status_code not in (200, 201, 202):
+                fr.raise_for_status()
+
+        # Wait briefly if fork is freshly initializing on GitHub
+        base_sha = None
+        for _ in range(8):
+            ref_res = await client.get(
+                f"{GITHUB_API}/repos/{fork_owner}/{repo}/git/ref/heads/{base_branch}",
+                headers=hdrs,
+            )
+            if ref_res.status_code == 200:
+                base_sha = ref_res.json().get("object", {}).get("sha")
+                break
+            await asyncio.sleep(1.5)
+        if not base_sha:
+            raise ValueError(f"Branch '{base_branch}' not ready on {fork_owner}/{repo}. Try again in a few seconds.")
+
+        # Create fix branch
+        br_res = await client.post(
+            f"{GITHUB_API}/repos/{fork_owner}/{repo}/git/refs",
+            headers=hdrs,
+            json={"ref": f"refs/heads/{fix_branch}", "sha": base_sha},
+        )
+        if br_res.status_code not in (200, 201):
+            br_res.raise_for_status()
+
+    # Fetch file sha on the new branch and commit update
+    file_meta = await get_file_content(fork_owner, repo, path, fix_branch, token)
+    commit_info = await commit_file_update(
+        owner=fork_owner,
+        repo=repo,
+        path=path,
+        branch=fix_branch,
+        content=updated_content,
+        sha=file_meta["sha"],
+        message=pr_title,
+        token=token,
+    )
+
+    head_ref = fix_branch if same_owner else f"{fork_owner}:{fix_branch}"
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        pr_res = await client.post(
+            f"{GITHUB_API}/repos/{owner}/{repo}/pulls",
+            headers=hdrs,
+            json={
+                "title": pr_title,
+                "head": head_ref,
+                "base": base_branch,
+                "body": pr_body,
+            },
+        )
+        pr_res.raise_for_status()
+        pr_data = pr_res.json()
+
+    return {
+        "pr_number": pr_data.get("number"),
+        "pr_url": pr_data.get("html_url"),
+        "branch": fix_branch,
+        "fork_owner": fork_owner,
+        "commit": commit_info,
+    }

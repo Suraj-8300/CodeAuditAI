@@ -721,68 +721,128 @@
           });
           card.appendChild(diffEl);
 
-          const btn = document.createElement("button");
-          if (f.committed) {
-            btn.disabled = true;
-            btn.className = "bg-emerald-600/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-default";
-            btn.textContent = "Committed to GitHub ✓";
-          } else {
-            btn.className = allowCommit
-              ? "bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition"
-              : "bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition";
-            btn.textContent = allowCommit ? "Accept & Commit to GitHub" : "Copy Fixed Snippet";
-            btn.onclick = async () => {
-              if (!allowCommit) {
-                navigator.clipboard.writeText(f.fixed_snippet || f.hunk_diff || "");
-                btn.textContent = "Copied!";
-                return;
-              }
-              if (!activeFile || !activeFile.contentLoaded) {
-                await openActiveFileCode();
-              }
-              btn.disabled = true; btn.textContent = "Committing...";
-              try {
-                const ar = await fetch("/api/audit/apply", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    owner: activeRepo.owner,
-                    repo: activeRepo.repo,
-                    path: activeFile.path,
-                    branch: activeFile.branch,
-                    sha: activeFile.sha,
-                    source_code: activeFile.content,
-                    original_snippet: f.original_snippet,
-                    fixed_snippet: f.fixed_snippet,
-                    commit_message: `fix(${f.cwe_id || "audit"}): ${f.title}`,
-                    commit_to_github: true,
-                  }),
-                });
-                const ad = await ar.json();
-                if (!ar.ok) throw new Error(ad.detail || "Commit failed.");
-                f.committed = true;
-                f.commit_url = ad.commit?.html_url || null;
-                activeFile.content = ad.updated_content;
-                activeFile.sha = ad.commit?.new_file_sha || activeFile.sha;
-                activeFile.contentLoaded = true;
-                codeViewerEl.textContent = activeFile.content;
-                if (window.Prism) Prism.highlightElement(codeViewerEl);
-                btn.className = "bg-emerald-600/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-default";
-                const allCommitted = findings.every((item) => item.committed || (!item.hunk_diff && !item.fixed_snippet));
-                if (allCommitted) {
-                  btn.textContent = "Committed! Re-auditing file...";
-                  // Only auto re-audit once all findings in this file are committed (avoids hitting rate limits mid-fix)
-                  await runSingleFileAudit({ switchToReport: false });
-                } else {
-                  btn.textContent = "Committed to GitHub ✓";
+          const btnRow = document.createElement("div");
+          btnRow.className = "flex flex-wrap items-center gap-2";
+
+          if (allowCommit) {
+            const btn = document.createElement("button");
+            if (f.committed) {
+              btn.disabled = true;
+              btn.className = "bg-emerald-600/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-default";
+              btn.textContent = "Committed to GitHub ✓";
+            } else {
+              btn.className = "bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition";
+              btn.textContent = "Accept & Commit to GitHub";
+              btn.onclick = async () => {
+                if (!activeFile || !activeFile.contentLoaded) {
+                  await openActiveFileCode();
                 }
-              } catch (err) {
-                showStudioError(err.message);
-                btn.disabled = false; btn.textContent = "Accept & Commit to GitHub";
-              }
-            };
+                btn.disabled = true; btn.textContent = "Committing...";
+                try {
+                  const ar = await fetch("/api/audit/apply", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      owner: activeRepo.owner,
+                      repo: activeRepo.repo,
+                      path: activeFile.path,
+                      branch: activeFile.branch,
+                      sha: activeFile.sha,
+                      source_code: activeFile.content,
+                      original_snippet: f.original_snippet,
+                      fixed_snippet: f.fixed_snippet,
+                      commit_message: `fix(${f.cwe_id || "audit"}): ${f.title}`,
+                      commit_to_github: true,
+                    }),
+                  });
+                  const ad = await ar.json();
+                  if (!ar.ok) throw new Error(ad.detail || "Commit failed.");
+                  f.committed = true;
+                  f.commit_url = ad.commit?.html_url || null;
+                  activeFile.content = ad.updated_content;
+                  activeFile.sha = ad.commit?.new_file_sha || activeFile.sha;
+                  activeFile.contentLoaded = true;
+                  codeViewerEl.textContent = activeFile.content;
+                  if (window.Prism) Prism.highlightElement(codeViewerEl);
+                  btn.className = "bg-emerald-600/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-default";
+                  const allCommitted = findings.every((item) => item.committed || (!item.hunk_diff && !item.fixed_snippet));
+                  if (allCommitted) {
+                    btn.textContent = "Committed! Re-auditing file...";
+                    await runSingleFileAudit({ switchToReport: false });
+                  } else {
+                    btn.textContent = "Committed to GitHub ✓";
+                  }
+                } catch (err) {
+                  showStudioError(err.message);
+                  btn.disabled = false; btn.textContent = "Accept & Commit to GitHub";
+                }
+              };
+            }
+            btnRow.appendChild(btn);
           }
-          card.appendChild(btn);
+
+          if (activeRepo && activeFile) {
+            if (f.pr_url) {
+              const prLink = document.createElement("a");
+              prLink.href = f.pr_url;
+              prLink.target = "_blank";
+              prLink.rel = "noopener noreferrer";
+              prLink.className = "inline-flex items-center gap-1 bg-emerald-600/80 hover:bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition";
+              prLink.innerHTML = `<i class="fa-solid fa-code-pull-request"></i> PR #${f.pr_number || ""} Opened ↗`;
+              btnRow.appendChild(prLink);
+            } else {
+              const prBtn = document.createElement("button");
+              prBtn.className = "bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition";
+              prBtn.innerHTML = '<i class="fa-solid fa-code-pull-request mr-1"></i>Send Pull Request';
+              prBtn.onclick = async () => {
+                if (!activeFile || !activeFile.contentLoaded) {
+                  await openActiveFileCode();
+                }
+                prBtn.disabled = true;
+                prBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1"></i>Creating Fork &amp; PR...';
+                try {
+                  const prRes = await fetch("/api/audit/pr", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      owner: activeRepo.owner,
+                      repo: activeRepo.repo,
+                      path: activeFile.path,
+                      branch: activeFile.branch,
+                      source_code: activeFile.content,
+                      original_snippet: f.original_snippet,
+                      fixed_snippet: f.fixed_snippet,
+                      pr_title: `fix(${f.cwe_id || "audit"}): ${f.title}`,
+                      pr_description: f.description || "",
+                    }),
+                  });
+                  const prData = await prRes.json();
+                  if (!prRes.ok) throw new Error(prData.detail || "Pull Request creation failed.");
+                  f.pr_url = prData.pr?.pr_url;
+                  f.pr_number = prData.pr?.pr_number;
+                  renderFindings(container, findings, allowCommit);
+                } catch (err) {
+                  showStudioError(err.message);
+                  prBtn.disabled = false;
+                  prBtn.innerHTML = '<i class="fa-solid fa-code-pull-request mr-1"></i>Send Pull Request';
+                }
+              };
+              btnRow.appendChild(prBtn);
+            }
+          }
+
+          if (!allowCommit) {
+            const copyBtn = document.createElement("button");
+            copyBtn.className = "bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition";
+            copyBtn.textContent = "Copy Snippet";
+            copyBtn.onclick = () => {
+              navigator.clipboard.writeText(f.fixed_snippet || f.hunk_diff || "");
+              copyBtn.textContent = "Copied!";
+            };
+            btnRow.appendChild(copyBtn);
+          }
+
+          card.appendChild(btnRow);
         }
         container.appendChild(card);
       });
