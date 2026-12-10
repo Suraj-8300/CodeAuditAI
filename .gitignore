@@ -1,12 +1,20 @@
-venv/
+# Virtual environments & caches
 .venv/
-.env
+venv/
 __pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets & environment files
+.env
+.env.*
+
+# Local databases & runtime storage
 *.db
 *.db-shm
 *.db-wal
-app/services/chroma_storage/
-learning/chroma_db_storage/
+chroma_storage/
 cloned_repos/
-gemini.md
-explain.md
+
+# Private Admin control plane (managed in its own private git repo)
+Admin/

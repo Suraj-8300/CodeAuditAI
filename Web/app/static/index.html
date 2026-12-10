@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeAuditAI — Autonomous Multi-Agent Security &amp; Performance Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231a73e8'/%3E%3Cpath d='M32 14L16 22v12c0 10.5 6.8 20.3 16 23 9.2-2.7 16-12.5 16-23V22L32 14z' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-typescript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-go.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Google Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    .md-shadow { box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 4px 12px rgba(0,0,0,0.08); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(120, 120, 120, 0.3); border-radius: 9999px; }
+    .diff-del { background: rgba(239, 68, 68, 0.16); color: #fca5a5; display: block; padding: 1px 8px; }
+    .diff-add { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; display: block; padding: 1px 8px; }
+    .diff-ctx { color: #94a3b8; display: block; padding: 1px 8px; }
+    .markdown-body { font-size: 0.875rem; line-height: 1.7; }
+    .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 { font-weight: 700; margin-top: 1.35em; margin-bottom: 0.55em; letter-spacing: -0.01em; }
+    .markdown-body h1 { font-size: 1.25rem; }
+    .markdown-body h2 { font-size: 1.08rem; padding-bottom: 0.35em; border-bottom: 1px solid rgba(148,163,184,0.22); }
+    .markdown-body h3 { font-size: 0.98rem; color: #60a5fa; }
+    .markdown-body h4 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }
+    .markdown-body p { margin-bottom: 0.85em; }
+    .markdown-body ul { list-style: disc; padding-left: 1.4rem; margin: 0.5em 0 0.95em; }
+    .markdown-body ol { list-style: decimal; padding-left: 1.4rem; margin: 0.5em 0 0.95em; }
+    .markdown-body li { margin-bottom: 0.4em; }
+    .markdown-body hr { border: 0; border-top: 1px solid rgba(148,163,184,0.2); margin: 1.25em 0; }
+    .markdown-body table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 0.95em 0; font-size: 0.8rem; border: 1px solid rgba(148,163,184,0.25); border-radius: 8px; overflow: hidden; }
+    .markdown-body th { background: rgba(59,130,246,0.08); font-weight: 600; }
+    .markdown-body th, .markdown-body td { border-bottom: 1px solid rgba(148,163,184,0.2); padding: 8px 12px; text-align: left; vertical-align: top; }
+    .markdown-body tr:last-child td { border-bottom: 0; }
+    .markdown-body blockquote { border-left: 3px solid #3b82f6; background: rgba(59,130,246,0.06); padding: 8px 12px; border-radius: 0 8px 8px 0; color: #94a3b8; margin: 0.85em 0; }
+    .markdown-body code { background: rgba(59,130,246,0.12); padding: 2px 6px; border-radius: 5px; font-family: "JetBrains Mono", monospace; font-size: 0.84em; }
+    .markdown-body pre { background: #0d1117; border: 1px solid #30363d; border-radius: 10px; padding: 12px 14px; overflow-x: auto; margin: 0.85em 0; }
+    .markdown-body pre code { background: transparent; padding: 0; color: #e6edf3; font-size: 0.8rem; }
+  </style>
+</head>
+<body class="bg-[#f8fafd] dark:bg-[#131314] text-[#202124] dark:text-[#e3e3e3] min-h-screen flex flex-col font-sans antialiased transition-colors">
+
+  <!-- TOP NAVIGATION -->
+  <header class="sticky top-0 z-40 bg-white/95 dark:bg-[#1e1f20]/95 backdrop-blur-md border-b border-[#dadce0] dark:border-[#3c4043]">
+    <div class="w-full max-w-[1720px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center space-x-3 cursor-pointer shrink-0" onclick="switchTab('overview')">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-emerald-500 to-amber-500 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+          <i class="fa-solid fa-shield-halved text-base"></i>
+        </div>
+        <div>
+          <div class="flex items-center space-x-1.5">
+            <span class="text-lg font-bold tracking-tight">CodeAudit<span class="text-blue-600 dark:text-blue-400">AI</span></span>
+            <span class="text-[10px] font-semibold uppercase tracking-wider bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">Studio</span>
+          </div>
+          <p class="text-[11px] text-[#5f6368] dark:text-slate-400 hidden xl:block">Autonomous Repo-Wide Security &amp; Performance Intelligence</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center space-x-1 overflow-x-auto">
+        <button id="tab-btn-overview" onclick="switchTab('overview')" class="px-3 py-1.5 rounded-full text-xs font-semibold transition bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+          <i class="fa-solid fa-house mr-1.5"></i>Overview
+        </button>
+        <button id="tab-btn-studio" onclick="switchTab('studio')" class="px-3 py-1.5 rounded-full text-xs font-medium transition text-[#5f6368] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#2a2b2e]">
+          <i class="fa-solid fa-cubes-stacked mr-1.5"></i>Audit Studio
+        </button>
+        <button id="tab-btn-snippet" onclick="switchTab('snippet')" class="px-3 py-1.5 rounded-full text-xs font-medium transition text-[#5f6368] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#2a2b2e]">
+          <i class="fa-solid fa-code mr-1.5 text-amber-500"></i>Snippet Sandbox
+        </button>
+        <button id="tab-btn-desktop" onclick="switchTab('desktop')" class="px-3 py-1.5 rounded-full text-xs font-medium transition text-[#5f6368] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#2a2b2e]">
+          <i class="fa-solid fa-download mr-1.5 text-emerald-500"></i>Desktop App
+        </button>
+      </nav>
+
+      <div class="flex items-center space-x-2.5 shrink-0">
+        <button onclick="toggleTheme()" title="Toggle Light/Dark Mode" class="w-8 h-8 rounded-full border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-center text-xs hover:bg-slate-100 dark:hover:bg-[#2a2b2e] transition">
+          <i id="theme-icon" class="fa-solid fa-sun"></i>
+        </button>
+        <div id="auth-area" class="flex items-center space-x-2"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full max-w-[1720px] mx-auto px-4 sm:px-6 py-4 flex flex-col space-y-4">
+
+    <!-- ===================================================================== -->
+    <!-- 1. OVERVIEW VIEW (DEFAULT LANDING) -->
+    <!-- ===================================================================== -->
+    <section id="view-overview" class="space-y-6 py-2">
+      <div class="bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-600 rounded-3xl p-8 sm:p-12 text-white md-shadow space-y-4">
+        <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/15 border border-white/25">Multi-Agent Static + Semantic + PR Remediation</span>
+        <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight max-w-3xl">Whole-Repository Security &amp; Performance Auditing with One-Click GitHub Fixes.</h1>
+        <p class="text-sm text-blue-100 max-w-2xl leading-relaxed">
+          CodeAuditAI maps your entire repository using AST skeletons, cross-file call-graph blast radius, and ephemeral ChromaDB RAG—then lets you review PR-style diffs and commit fixes directly to GitHub.
+        </p>
+        <div class="flex flex-wrap gap-3 pt-2">
+          <button onclick="switchTab('studio')" class="px-6 py-2.5 rounded-full bg-white text-blue-700 font-bold text-xs hover:bg-slate-100 transition shadow-lg">
+            <i class="fa-solid fa-rocket mr-1.5"></i>Open Audit Studio
+          </button>
+          <button onclick="switchTab('desktop')" class="px-6 py-2.5 rounded-full bg-black/25 hover:bg-black/40 text-white border border-white/30 font-semibold text-xs transition">
+            <i class="fa-solid fa-laptop-code mr-1.5"></i>Download Desktop App
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-[#dadce0] dark:border-[#3c4043] md-shadow space-y-2">
+          <div class="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center"><i class="fa-solid fa-diagram-project"></i></div>
+          <h3 class="font-bold text-sm">Whole-Repo Intelligence</h3>
+          <p class="text-xs text-[#5f6368] dark:text-slate-400 leading-relaxed">Zero-LLM risk triage (High / Medium / Low), AST skeletons, cross-file blast radius, and ephemeral ChromaDB RAG wiped immediately after audit.</p>
+        </div>
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-[#dadce0] dark:border-[#3c4043] md-shadow space-y-2">
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center"><i class="fa-solid fa-code-pull-request"></i></div>
+          <h3 class="font-bold text-sm">VS Code + PR Review Studio</h3>
+          <p class="text-xs text-[#5f6368] dark:text-slate-400 leading-relaxed">Inspect each file across dedicated <strong>Report</strong>, <strong>Code</strong>, and <strong>Changes (PR Diff)</strong> tabs—accept fixes directly to GitHub or export Markdown &amp; SARIF 2.1.0.</p>
+        </div>
+        <div class="bg-white dark:bg-[#1e1f20] p-6 rounded-2xl border border-[#dadce0] dark:border-[#3c4043] md-shadow space-y-2">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center"><i class="fa-solid fa-database"></i></div>
+          <h3 class="font-bold text-sm">Zero Server Disk Bloat</h3>
+          <p class="text-xs text-[#5f6368] dark:text-slate-400 leading-relaxed">SHA-256 incremental caching skips unchanged files, stores compact JSON/Markdown snapshots, and wipes temporary clones instantly.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 2. AUDIT STUDIO VIEW (VS CODE MULTI-PANE) -->
+    <!-- ===================================================================== -->
+    <section id="view-studio" class="hidden flex-1 flex flex-col space-y-3">
+      <!-- Studio Login Gate (shown when signed out; workspace hidden) -->
+      <div id="studio-login-gate" class="bg-white dark:bg-[#1e1f20] border border-[#dadce0] dark:border-[#3c4043] rounded-3xl p-10 text-center max-w-lg mx-auto my-12 md-shadow space-y-4">
+        <div class="w-12 h-12 rounded-2xl bg-blue-500/15 text-blue-500 flex items-center justify-center text-xl mx-auto">
+          <i class="fa-brands fa-github"></i>
+        </div>
+        <h2 class="text-lg font-bold">Sign in required for Audit Studio</h2>
+        <p class="text-xs text-[#5f6368] dark:text-slate-400 leading-relaxed">
+          Connect your GitHub account to browse repositories, run whole-repo AST + ChromaDB audits, and commit PR-style fixes directly.
+        </p>
+        <a href="/api/auth/github/login" class="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-6 py-2.5 rounded-full transition shadow-md">
+          <i class="fa-brands fa-github"></i><span>Continue with GitHub</span>
+        </a>
+      </div>
+      <div id="studio-workspace-content" class="hidden flex-1 flex flex-col space-y-3">
+      <!-- Toolbar -->
+      <div class="bg-white dark:bg-[#1e1f20] rounded-2xl p-4 border border-[#dadce0] dark:border-[#3c4043] md-shadow space-y-3">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-[#dadce0] dark:border-[#3c4043]">
+          <div class="flex flex-wrap items-center gap-2 flex-1">
+            <select id="repo-selector" class="bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-3 py-1.5 text-xs font-mono min-w-[220px] max-w-sm focus:outline-none focus:border-blue-500">
+              <option value="">-- Select a GitHub Repository --</option>
+            </select>
+            <select id="branch-select" class="hidden bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-2.5 py-1.5 text-xs font-mono focus:outline-none"></select>
+            <select id="audit-scope" class="bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-2.5 py-1.5 text-xs focus:outline-none" title="Audit Scope">
+              <option value="high">Scope: High Risk</option>
+              <option value="high_medium" selected>Scope: High + Medium</option>
+              <option value="all">Scope: All Files</option>
+            </select>
+            <span id="perm-badge" class="hidden text-[11px] font-semibold px-2.5 py-0.5 rounded-full"></span>
+            <button id="btn-audit-repo" onclick="auditWholeRepo()" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl transition">
+              <i class="fa-solid fa-rocket mr-1.5"></i>Audit Complete Repo
+            </button>
+            <button id="btn-load-stored" onclick="loadStoredAudit()" class="hidden bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition">
+              <i class="fa-solid fa-clock-rotate-left mr-1.5"></i>Load Saved
+            </button>
+            <a id="btn-export-md" href="#" class="hidden bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 text-xs font-semibold px-2.5 py-1.5 rounded-xl">MD</a>
+            <a id="btn-export-sarif" href="#" class="hidden bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold px-2.5 py-1.5 rounded-xl">SARIF</a>
+            <button id="btn-remove-saved" onclick="removeSelectedSavedRepo()" class="hidden text-xs text-red-500 hover:bg-red-500/10 px-2.5 py-1.5 rounded-xl border border-red-500/30">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <select id="llm-provider" class="bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-2.5 py-1.5 text-xs focus:outline-none">
+              <option value="gemini">Gemini</option>
+              <option value="openai">OpenAI</option>
+              <option value="claude">Claude</option>
+              <option value="deepseek">DeepSeek</option>
+            </select>
+            <input id="byok-model-input" type="text" placeholder="Model (optional)" class="bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-2.5 py-1.5 text-xs w-32 focus:outline-none focus:border-blue-500" />
+            <input id="byok-key-input" type="password" placeholder="Optional BYOK API Key" class="bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-3 py-1.5 text-xs w-44 focus:outline-none focus:border-blue-500" />
+          </div>
+        </div>
+
+        <form id="add-repo-form" class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <i class="fa-solid fa-link absolute left-3.5 top-2.5 text-slate-400 text-xs"></i>
+            <input id="repo-url-input" type="url" placeholder="Paste any public GitHub URL (e.g. https://github.com/owner/repo)" required autocomplete="off"
+              class="w-full bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl pl-9 pr-3 py-1.5 text-xs font-mono focus:outline-none focus:border-blue-500" />
+          </div>
+          <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-1.5 rounded-xl text-xs transition shrink-0">
+            <i class="fa-solid fa-plus mr-1"></i>Add Public Repo
+          </button>
+        </form>
+        <div id="studio-error" class="hidden text-xs text-red-400"></div>
+        <!-- Live Audit Progress Banner -->
+        <div id="audit-progress-box" class="hidden pt-2 border-t border-[#dadce0] dark:border-[#3c4043] space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span id="progress-msg" class="text-blue-500 font-medium flex items-center gap-2">
+              <i class="fa-solid fa-circle-notch fa-spin"></i><span>Preparing audit...</span>
+            </span>
+            <span id="progress-pct" class="font-mono text-[11px] text-slate-400">0%</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-200 dark:bg-[#131314] rounded-full overflow-hidden">
+            <div id="progress-bar" class="h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-all duration-300" style="width:0%"></div>
+          </div>
+          <div id="progress-warning" class="hidden text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Repo Scorecard Summary Bar -->
+      <div id="scorecard-bar" class="hidden grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div class="bg-white dark:bg-[#1e1f20] rounded-xl px-3.5 py-2.5 border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+          <span class="text-[11px] text-slate-400">Total Files</span><strong id="sc-total" class="text-sm font-mono">0</strong>
+        </div>
+        <div class="bg-white dark:bg-[#1e1f20] rounded-xl px-3.5 py-2.5 border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+          <span class="text-[11px] text-slate-400">Audited</span><strong id="sc-audited" class="text-sm font-mono text-blue-400">0</strong>
+        </div>
+        <div class="bg-white dark:bg-[#1e1f20] rounded-xl px-3.5 py-2.5 border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+          <span class="text-[11px] text-red-400">Critical</span><strong id="sc-crit" class="text-sm font-mono text-red-400">0</strong>
+        </div>
+        <div class="bg-white dark:bg-[#1e1f20] rounded-xl px-3.5 py-2.5 border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+          <span class="text-[11px] text-amber-400">Warning</span><strong id="sc-warn" class="text-sm font-mono text-amber-400">0</strong>
+        </div>
+        <div class="bg-white dark:bg-[#1e1f20] rounded-xl px-3.5 py-2.5 border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+          <span class="text-[11px] text-emerald-400">Safe</span><strong id="sc-safe" class="text-sm font-mono text-emerald-400">0</strong>
+        </div>
+      </div>
+
+      <!-- VS CODE SPLIT WORKSPACE -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-[580px]">
+        <!-- Left Explorer -->
+        <div class="lg:col-span-3 bg-white dark:bg-[#1e1f20] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] flex flex-col overflow-hidden max-h-[680px]">
+          <div class="p-3 border-b border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[#5f6368] dark:text-slate-400"><i class="fa-regular fa-folder-open mr-1.5 text-blue-500"></i>Explorer</span>
+            <span id="file-count" class="text-[11px] font-mono text-slate-400">0 files</span>
+          </div>
+          <div class="p-2 border-b border-[#dadce0] dark:border-[#3c4043]">
+            <input id="file-filter" type="text" placeholder="Filter files or risk (high, crit)..." class="w-full bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-blue-500" />
+          </div>
+          <div id="file-tree" class="flex-1 overflow-y-auto p-2 space-y-1 text-xs font-mono">
+            <div class="text-slate-400 text-center py-10">Select a repository above to explore or audit.</div>
+          </div>
+        </div>
+
+        <!-- Right VS Code Tabbed Window (Report | Code | Changes) -->
+        <div class="lg:col-span-9 bg-white dark:bg-[#1e1f20] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] flex flex-col overflow-hidden max-h-[680px]">
+          <!-- Editor Tab Header -->
+          <div class="px-3 pt-2 border-b border-[#dadce0] dark:border-[#3c4043] flex flex-wrap items-center justify-between gap-2 bg-[#f8fafd] dark:bg-[#18191b]">
+            <div class="flex items-center space-x-1">
+              <button id="pane-tab-report" onclick="switchEditorPane('report')" class="px-3.5 py-2 text-xs font-semibold border-b-2 border-blue-500 text-blue-600 dark:text-blue-400">
+                <i class="fa-solid fa-file-shield mr-1.5"></i>Report
+              </button>
+              <button id="pane-tab-code" onclick="switchEditorPane('code')" class="px-3.5 py-2 text-xs font-medium border-b-2 border-transparent text-[#5f6368] dark:text-slate-400 hover:text-white">
+                <i class="fa-solid fa-code mr-1.5"></i>Code
+              </button>
+              <button id="pane-tab-changes" onclick="switchEditorPane('changes')" class="px-3.5 py-2 text-xs font-medium border-b-2 border-transparent text-[#5f6368] dark:text-slate-400 hover:text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-code-compare"></i><span>Changes (PR Diff)</span>
+                <span id="changes-count-badge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] bg-blue-500/20 text-blue-400">0</span>
+              </button>
+            </div>
+            <div class="flex items-center space-x-2 pb-1.5">
+              <span id="active-file-label" class="text-[11px] font-mono text-slate-400 truncate max-w-[260px]">No file selected</span>
+              <button id="btn-open-code" onclick="openActiveFileCode()" class="hidden bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg">
+                <i class="fa-solid fa-eye mr-1"></i>Open File
+              </button>
+              <button id="btn-audit-file" disabled class="bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-semibold px-3 py-1 rounded-lg text-[11px] transition">
+                <i class="fa-solid fa-shield-virus mr-1"></i>Audit File
+              </button>
+            </div>
+          </div>
+
+          <!-- Pane 1: Report -->
+          <div id="pane-report" class="flex-1 overflow-y-auto p-6">
+            <div class="text-slate-400 text-center py-16">
+              Select a file from the Explorer or click <strong>Audit Complete Repo</strong> to view its security &amp; performance report here.
+            </div>
+          </div>
+
+          <!-- Pane 2: Code -->
+          <div id="pane-code" class="hidden flex-1 overflow-auto bg-[#0d1117]">
+            <pre class="m-0 p-4 text-xs font-mono leading-relaxed"><code id="code-viewer" class="language-python">Select a file and click "Open File" to inspect its source code.</code></pre>
+          </div>
+
+          <!-- Pane 3: Changes (PR Diff) -->
+          <div id="pane-changes" class="hidden flex-1 overflow-y-auto p-4 space-y-3">
+            <div class="text-slate-400 text-center py-16 text-xs">No code edits or PR diffs for this file yet.</div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 3. SNIPPET SANDBOX VIEW -->
+    <!-- ===================================================================== -->
+    <section id="view-snippet" class="hidden space-y-4">
+      <div class="bg-white dark:bg-[#1e1f20] rounded-2xl p-5 border border-[#dadce0] dark:border-[#3c4043] md-shadow space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold">Quick Code Snippet Sandbox</h2>
+            <p class="text-xs text-[#5f6368] dark:text-slate-400">Paste any code snippet for instant static + AI security &amp; performance auditing.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="snippet-filename" class="bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] rounded-xl px-3 py-1.5 text-xs font-mono">
+              <option value="snippet.py">Python (snippet.py)</option>
+              <option value="snippet.js">JavaScript (snippet.js)</option>
+              <option value="snippet.ts">TypeScript (snippet.ts)</option>
+              <option value="snippet.go">Go (snippet.go)</option>
+            </select>
+            <button onclick="runSnippetAudit()" id="btn-snippet-audit" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-1.5 rounded-xl text-xs transition">
+              <i class="fa-solid fa-play mr-1.5"></i>Audit Snippet
+            </button>
+          </div>
+        </div>
+        <textarea id="snippet-code" rows="10" placeholder="Paste code here..." class="w-full bg-[#f8fafd] dark:bg-[#0d1117] border border-[#dadce0] dark:border-[#3c4043] rounded-xl p-3 text-xs font-mono focus:outline-none focus:border-blue-500"></textarea>
+        <div id="snippet-results" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 4. DESKTOP APP DOWNLOAD VIEW -->
+    <!-- ===================================================================== -->
+    <section id="view-desktop" class="hidden space-y-4">
+      <div class="bg-white dark:bg-[#1e1f20] rounded-2xl p-6 border border-[#dadce0] dark:border-[#3c4043] md-shadow space-y-4">
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center text-lg">
+            <i class="fa-solid fa-laptop-code"></i>
+          </div>
+          <div>
+            <h2 class="text-lg font-bold">CodeAuditAI Desktop App (Windows &amp; Linux)</h2>
+            <p class="text-xs text-[#5f6368] dark:text-slate-400">Audit local folders &amp; private repositories with persistent multi-project storage on your machine.</p>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <div class="p-4 rounded-xl bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+            <div>
+              <div class="font-bold text-sm"><i class="fa-brands fa-windows mr-2 text-blue-500"></i>Windows</div>
+              <div class="text-xs text-slate-400">Standalone .exe • Local SQLite + Disk Patcher</div>
+            </div>
+            <a id="dl-windows" href="/downloads/windows" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition">Download</a>
+          </div>
+          <div class="p-4 rounded-xl bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+            <div>
+              <div class="font-bold text-sm"><i class="fa-brands fa-linux mr-2 text-amber-500"></i>Linux</div>
+              <div class="text-xs text-slate-400">Standalone Binary • Local SQLite + Disk Patcher</div>
+            </div>
+            <a id="dl-linux" href="/downloads/linux" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition">Download</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const STORAGE_KEY = "codeaudit_web_repos";
+    const repoSelector = document.getElementById("repo-selector");
+    const branchSelect = document.getElementById("branch-select");
+    const permBadge = document.getElementById("perm-badge");
+    const studioError = document.getElementById("studio-error");
+    const fileTreeEl = document.getElementById("file-tree");
+    const fileCountEl = document.getElementById("file-count");
+    const fileFilterEl = document.getElementById("file-filter");
+    const codeViewerEl = document.getElementById("code-viewer");
+    const activeFileLabel = document.getElementById("active-file-label");
+    const auditBtn = document.getElementById("btn-audit-file");
+    const openCodeBtn = document.getElementById("btn-open-code");
+    const paneReport = document.getElementById("pane-report");
+    const paneChanges = document.getElementById("pane-changes");
+    const changesBadge = document.getElementById("changes-count-badge");
+
+    let userRepos = [];
+    let allTreeFiles = [];      // { path, importance?, rating?, findings_count? }
+    let auditByPath = {};       // path -> FileAuditResult
+    let activeRepo = null;
+    let activeFile = null;      // { path, sha, content, branch }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle("dark");
+      document.getElementById("theme-icon").className = isDark ? "fa-solid fa-sun" : "fa-solid fa-moon";
+    }
+
+    function switchTab(tab) {
+      ["overview", "studio", "snippet", "desktop"].forEach((t) => {
+        document.getElementById(`view-${t}`).classList.toggle("hidden", t !== tab);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        btn.className = (t === tab)
+          ? "px-3 py-1.5 rounded-full text-xs font-semibold transition bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400"
+          : "px-3 py-1.5 rounded-full text-xs font-medium transition text-[#5f6368] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#2a2b2e]";
+      });
+    }
+
+    function switchEditorPane(pane) {
+      ["report", "code", "changes"].forEach((p) => {
+        document.getElementById(`pane-${p}`).classList.toggle("hidden", p !== pane);
+        const btn = document.getElementById(`pane-tab-${p}`);
+        btn.className = (p === pane)
+          ? "px-3.5 py-2 text-xs font-semibold border-b-2 border-blue-500 text-blue-600 dark:text-blue-400 flex items-center gap-1.5"
+          : "px-3.5 py-2 text-xs font-medium border-b-2 border-transparent text-[#5f6368] dark:text-slate-400 hover:text-white flex items-center gap-1.5";
+      });
+      if (pane === "code" && activeFile && !activeFile.contentLoaded) {
+        openActiveFileCode();
+      }
+    }
+
+    function showStudioError(msg) {
+      studioError.textContent = msg;
+      const isNotice = msg && msg.includes("Static/AST");
+      studioError.classList.toggle("text-amber-400", Boolean(isNotice));
+      studioError.classList.toggle("text-red-400", !isNotice);
+      studioError.classList.toggle("hidden", !msg);
+    }
+
+    function loadSavedRepos() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch { return []; }
+    }
+
+    function saveRepos(repos) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(repos));
+    }
+
+    function populateRepoSelector() {
+      const saved = loadSavedRepos();
+      const prev = repoSelector.value;
+      repoSelector.innerHTML = '<option value="">-- Select a GitHub Repository --</option>';
+      if (userRepos.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = "Your GitHub Repositories";
+        userRepos.forEach((r) => {
+          const opt = document.createElement("option");
+          opt.value = `gh:${r.owner}/${r.repo}`;
+          opt.textContent = `${r.owner}/${r.repo} (${r.private ? "Private" : "Public"})`;
+          grp.appendChild(opt);
+        });
+        repoSelector.appendChild(grp);
+      }
+      if (saved.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = "Added Public Repositories";
+        saved.forEach((r) => {
+          const opt = document.createElement("option");
+          opt.value = `saved:${r.owner}/${r.repo}`;
+          opt.textContent = `${r.owner}/${r.repo}`;
+          grp.appendChild(opt);
+        });
+        repoSelector.appendChild(grp);
+      }
+      if (prev) repoSelector.value = prev;
+    }
+
+    repoSelector.addEventListener("change", () => {
+      const val = repoSelector.value;
+      document.getElementById("btn-remove-saved").classList.add("hidden");
+      if (!val) return;
+      const [source, slug] = val.split(":");
+      const [owner, repo] = slug.split("/");
+      if (source === "saved") document.getElementById("btn-remove-saved").classList.remove("hidden");
+      openRepoBrowser(owner, repo);
+    });
+
+    function removeSelectedSavedRepo() {
+      const val = repoSelector.value;
+      if (!val.startsWith("saved:")) return;
+      const slug = val.split(":")[1];
+      saveRepos(loadSavedRepos().filter((r) => `${r.owner}/${r.repo}` !== slug));
+      repoSelector.value = "";
+      document.getElementById("btn-remove-saved").classList.add("hidden");
+      populateRepoSelector();
+    }
+
+    async function openRepoBrowser(owner, repo) {
+      activeRepo = { owner, repo, canPush: false };
+      activeFile = null;
+      auditByPath = {};
+      activeFileLabel.textContent = "Select a file from Explorer";
+      openCodeBtn.classList.add("hidden");
+      auditBtn.disabled = true;
+      codeViewerEl.textContent = "// Select a file from Explorer to view source code.";
+      paneReport.innerHTML = '<div class="text-slate-400 text-center py-14">Select a file from Explorer to view its security &amp; performance report.</div>';
+      paneChanges.innerHTML = "";
+      changesBadge.classList.add("hidden");
+      document.getElementById("scorecard-bar").classList.add("hidden");
+      showStudioError("");
+      fileTreeEl.innerHTML = '<div class="text-slate-400 text-center py-8">Loading branches...</div>';
+
+      try {
+        const res = await fetch(`/api/github/branches?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&_=${Date.now()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to fetch branches.");
+
+        activeRepo.canPush = Boolean(data.can_push);
+        permBadge.textContent = activeRepo.canPush ? "Writable" : "Read-Only";
+        permBadge.className = activeRepo.canPush
+          ? "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+          : "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30";
+        permBadge.classList.remove("hidden");
+
+        branchSelect.innerHTML = "";
+        (data.branches || []).forEach((b) => {
+          const opt = document.createElement("option");
+          opt.value = b; opt.textContent = b;
+          if (b === data.default_branch) opt.selected = true;
+          branchSelect.appendChild(opt);
+        });
+        branchSelect.classList.remove("hidden");
+        document.getElementById("btn-audit-repo").classList.remove("hidden");
+        document.getElementById("btn-load-stored").classList.remove("hidden");
+
+        const mdBtn = document.getElementById("btn-export-md");
+        const sarifBtn = document.getElementById("btn-export-sarif");
+        mdBtn.href = `/api/audits/export/markdown?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`;
+        sarifBtn.href = `/api/audits/export/sarif?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`;
+        mdBtn.classList.remove("hidden");
+        sarifBtn.classList.remove("hidden");
+
+        await loadFileTree(owner, repo, branchSelect.value || data.default_branch);
+        await loadStoredAudit({ silent: true });
+      } catch (err) {
+        showStudioError(err.message);
+        fileTreeEl.innerHTML = "";
+      }
+    }
+
+    branchSelect.addEventListener("change", () => {
+      if (activeRepo) loadFileTree(activeRepo.owner, activeRepo.repo, branchSelect.value);
+    });
+
+    async function loadFileTree(owner, repo, branch) {
+      fileTreeEl.innerHTML = '<div class="text-slate-400 text-center py-8">Loading files...</div>';
+      try {
+        const res = await fetch(`/api/github/tree?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}&_=${Date.now()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to load file tree.");
+        allTreeFiles = data.files || [];
+        renderFileTree();
+      } catch (err) {
+        showStudioError(err.message);
+      }
+    }
+
+    function renderFileTree() {
+      const q = fileFilterEl.value.trim().toLowerCase();
+      const filtered = q ? allTreeFiles.filter((f) =>
+        f.path.toLowerCase().includes(q) ||
+        (f.importance || "").toLowerCase().includes(q) ||
+        (f.rating || "").toLowerCase().includes(q)
+      ) : allTreeFiles;
+
+      fileCountEl.textContent = `${filtered.length} files`;
+      fileTreeEl.innerHTML = "";
+      if (filtered.length === 0) {
+        fileTreeEl.innerHTML = '<div class="text-slate-400 text-center py-8">No matching files.</div>';
+        return;
+      }
+
+      filtered.forEach((f) => {
+        const row = document.createElement("div");
+        const isActive = activeFile && activeFile.path === f.path;
+        row.className = `px-2.5 py-1.5 rounded-lg cursor-pointer flex items-center justify-between gap-1.5 ${isActive ? "bg-blue-500/15 text-blue-400 font-semibold" : "text-[#5f6368] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#2a2b2e]"}`;
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "truncate";
+        nameSpan.textContent = f.path;
+        nameSpan.title = f.path;
+        row.appendChild(nameSpan);
+
+        const badges = document.createElement("span");
+        badges.className = "flex items-center gap-1 shrink-0";
+        if (f.rating) {
+          const rc = f.rating === "CRITICAL" ? "bg-red-500/20 text-red-400" : (f.rating === "WARNING" ? "bg-amber-500/20 text-amber-400" : "bg-emerald-500/20 text-emerald-400");
+          const rLabel = f.rating === "CRITICAL" ? "CRIT" : (f.rating === "WARNING" ? "WARN" : "SAFE");
+          const impNote = f.importance ? ` · Priority: ${f.importance}` : "";
+          badges.innerHTML += `<span title="Audit Status (${f.audited_by === 'ai' ? 'AI + Static' : 'Static Scan'}): ${f.rating}${impNote}" class="text-[9px] font-semibold px-1.5 py-0.2 rounded ${rc}">${rLabel}</span>`;
+        } else if (f.importance) {
+          const impLabel = f.importance === "Medium" ? "Med" : f.importance;
+          const impColor = f.importance === "High"
+            ? "text-amber-400 bg-amber-500/10 border-amber-500/25"
+            : (f.importance === "Medium" ? "text-blue-400 bg-blue-500/10 border-blue-500/25" : "text-slate-400 bg-slate-500/10 border-slate-500/25");
+          badges.innerHTML += `<span title="Audit Priority: ${f.importance}" class="text-[9px] px-1.5 py-0.2 rounded border ${impColor}">${impLabel}</span>`;
+        }
+        row.appendChild(badges);
+        row.onclick = () => selectFile(f.path);
+        fileTreeEl.appendChild(row);
+      });
+    }
+
+    fileFilterEl.addEventListener("input", renderFileTree);
+
+    async function selectFile(path) {
+      activeFile = { path, sha: null, content: "", branch: branchSelect.value, contentLoaded: false };
+      activeFileLabel.textContent = path;
+      openCodeBtn.classList.remove("hidden");
+      auditBtn.disabled = false;
+      renderFileTree();
+
+      const stored = auditByPath[path];
+      if (stored) {
+        renderFileAuditPanes(stored);
+        switchEditorPane("report");
+      } else {
+        paneReport.innerHTML = `<div class="text-slate-400 text-center py-14">No cached report for <code>${path}</code> yet. Click <strong>Audit File</strong> or <strong>Open File</strong>.</div>`;
+        renderFindings(paneChanges, [], false);
+        await openActiveFileCode();
+        switchEditorPane("code");
+      }
+    }
+
+    async function openActiveFileCode() {
+      if (!activeRepo || !activeFile) return;
+      codeViewerEl.textContent = "Loading latest source code from GitHub...";
+      try {
+        const res = await fetch(
+          `/api/github/file?owner=${encodeURIComponent(activeRepo.owner)}&repo=${encodeURIComponent(activeRepo.repo)}&path=${encodeURIComponent(activeFile.path)}&ref=${encodeURIComponent(activeFile.branch)}&_=${Date.now()}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to load file.");
+        activeFile.sha = data.sha;
+        activeFile.content = data.content || "";
+        activeFile.contentLoaded = true;
+        codeViewerEl.textContent = activeFile.content;
+        if (window.Prism) Prism.highlightElement(codeViewerEl);
+      } catch (err) {
+        showStudioError(err.message);
+      }
+    }
+
+    function renderFileAuditPanes(auditResult) {
+      const findings = auditResult.findings || [];
+      const rating = auditResult.overall_rating || "SAFE";
+      const ratingCls = rating === "CRITICAL"
+        ? "bg-red-500/15 text-red-400 border-red-500/30"
+        : (rating === "WARNING" ? "bg-amber-500/15 text-amber-400 border-amber-500/30" : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30");
+      const critCount = findings.filter((f) => f.severity === "CRITICAL").length;
+      const warnCount = findings.filter((f) => f.severity === "WARNING").length;
+      const modeLabel = auditResult.llm_status === "ok" ? "Static + AI Review" : "Static/AST + Secret Scan";
+
+      // Strip redundant leading header/blast-radius lines when our summary card renders them
+      let md = auditResult.markdown_report || auditResult.summary || "No report.";
+      md = md.replace(/^###\s+`[^`]+`[^\n]*\n(?:>\s*\*\*Cross-File Blast Radius:\*\*[^\n]*\n+)?/i, "").trim();
+
+      const headerCard = `
+        <div class="max-w-4xl mb-6 rounded-2xl border border-[#dadce0] dark:border-[#3c4043] bg-[#f8fafd] dark:bg-[#131314] p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="font-mono text-xs font-semibold truncate">${auditResult.file_path || activeFile?.path || ""}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-md bg-slate-500/15 text-slate-400 font-medium">${auditResult.language || "Code"}</span>
+              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${ratingCls}">${rating}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] text-[#5f6368] dark:text-slate-400">${modeLabel}</span>
+              ${findings.length > 0 ? `<button onclick="switchEditorPane('changes')" class="bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg transition">View ${findings.length} Fix${findings.length > 1 ? "es" : ""} →</button>` : ""}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span class="px-2 py-0.5 rounded bg-red-500/10 text-red-400 font-medium">${critCount} Critical</span>
+            <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 font-medium">${warnCount} Warning</span>
+            <span class="text-[#5f6368] dark:text-slate-400 truncate"><strong>Blast Radius:</strong> ${auditResult.blast_radius || "Isolated / Entrypoint"}</span>
+          </div>
+        </div>
+      `;
+
+      const renderedMd = (window.marked && window.DOMPurify)
+        ? DOMPurify.sanitize(marked.parse(md || "_No additional narrative._"))
+        : `<pre class="whitespace-pre-wrap text-xs">${md}</pre>`;
+
+      paneReport.innerHTML = `${headerCard}<div class="markdown-body max-w-4xl">${renderedMd}</div>`;
+      changesBadge.textContent = String(findings.length);
+      changesBadge.classList.toggle("hidden", findings.length === 0);
+      renderFindings(paneChanges, findings, activeRepo?.canPush);
+    }
+
+    function renderFindings(container, findings, allowCommit) {
+      container.innerHTML = "";
+      if (!findings || findings.length === 0) {
+        container.innerHTML = '<div class="text-xs text-emerald-400 py-6 text-center">No code edits or findings for this file.</div>';
+        return;
+      }
+      findings.forEach((f) => {
+        const card = document.createElement("div");
+        card.className = "p-3.5 rounded-xl bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] space-y-2";
+        const sevColor = f.severity === "CRITICAL" ? "bg-red-500/15 text-red-400 border-red-500/30" : "bg-amber-500/15 text-amber-400 border-amber-500/30";
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <strong class="text-xs">${f.title}${f.cwe_id ? ` (${f.cwe_id})` : ""} · L${f.line_start}</strong>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${sevColor}">${f.severity}</span>
+          </div>
+          <p class="text-xs text-[#5f6368] dark:text-slate-400 m-0">${f.description}</p>
+        `;
+        if (f.hunk_diff || f.fixed_snippet) {
+          const diffEl = document.createElement("div");
+          diffEl.className = "rounded-lg bg-[#0d1117] border border-[#3c4043] p-2.5 text-[11px] font-mono overflow-x-auto";
+          const txt = f.hunk_diff || [...(f.original_snippet || "").split("\n").map(l => `- ${l}`), ...(f.fixed_snippet || "").split("\n").map(l => `+ ${l}`)].join("\n");
+          txt.split("\n").forEach((line) => {
+            const sp = document.createElement("span");
+            sp.className = (line.startsWith("+") && !line.startsWith("+++")) ? "diff-add" : ((line.startsWith("-") && !line.startsWith("---")) ? "diff-del" : "diff-ctx");
+            sp.textContent = line;
+            diffEl.appendChild(sp);
+          });
+          card.appendChild(diffEl);
+
+          const btn = document.createElement("button");
+          if (f.committed) {
+            btn.disabled = true;
+            btn.className = "bg-emerald-600/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-default";
+            btn.textContent = "Committed to GitHub ✓";
+          } else {
+            btn.className = allowCommit
+              ? "bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition"
+              : "bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition";
+            btn.textContent = allowCommit ? "Accept & Commit to GitHub" : "Copy Fixed Snippet";
+            btn.onclick = async () => {
+              if (!allowCommit) {
+                navigator.clipboard.writeText(f.fixed_snippet || f.hunk_diff || "");
+                btn.textContent = "Copied!";
+                return;
+              }
+              if (!activeFile || !activeFile.contentLoaded) {
+                await openActiveFileCode();
+              }
+              btn.disabled = true; btn.textContent = "Committing...";
+              try {
+                const ar = await fetch("/api/audit/apply", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    owner: activeRepo.owner,
+                    repo: activeRepo.repo,
+                    path: activeFile.path,
+                    branch: activeFile.branch,
+                    sha: activeFile.sha,
+                    source_code: activeFile.content,
+                    original_snippet: f.original_snippet,
+                    fixed_snippet: f.fixed_snippet,
+                    commit_message: `fix(${f.cwe_id || "audit"}): ${f.title}`,
+                    commit_to_github: true,
+                  }),
+                });
+                const ad = await ar.json();
+                if (!ar.ok) throw new Error(ad.detail || "Commit failed.");
+                f.committed = true;
+                f.commit_url = ad.commit?.html_url || null;
+                activeFile.content = ad.updated_content;
+                activeFile.sha = ad.commit?.new_file_sha || activeFile.sha;
+                activeFile.contentLoaded = true;
+                codeViewerEl.textContent = activeFile.content;
+                if (window.Prism) Prism.highlightElement(codeViewerEl);
+                btn.className = "bg-emerald-600/80 text-white text-xs font-semibold px-3 py-1.5 rounded-lg cursor-default";
+                const allCommitted = findings.every((item) => item.committed || (!item.hunk_diff && !item.fixed_snippet));
+                if (allCommitted) {
+                  btn.textContent = "Committed! Re-auditing file...";
+                  // Only auto re-audit once all findings in this file are committed (avoids hitting rate limits mid-fix)
+                  await runSingleFileAudit({ switchToReport: false });
+                } else {
+                  btn.textContent = "Committed to GitHub ✓";
+                }
+              } catch (err) {
+                showStudioError(err.message);
+                btn.disabled = false; btn.textContent = "Accept & Commit to GitHub";
+              }
+            };
+          }
+          card.appendChild(btn);
+        }
+        container.appendChild(card);
+      });
+    }
+
+    async function runSingleFileAudit({ switchToReport = true } = {}) {
+      if (!activeRepo || !activeFile) return;
+      auditBtn.disabled = true;
+      auditBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1"></i>Fetching & Auditing...';
+      try {
+        // Always fetch the latest file content from GitHub before running single-file audit
+        await openActiveFileCode();
+        const res = await fetch("/api/audit/file", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            owner: activeRepo.owner,
+            repo: activeRepo.repo,
+            path: activeFile.path,
+            branch: activeFile.branch,
+            content: activeFile.content,
+            api_key: document.getElementById("byok-key-input").value.trim() || null,
+            provider: document.getElementById("llm-provider").value,
+            model: document.getElementById("byok-model-input").value.trim() || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Audit failed.");
+        if (data.llm_error) showStudioError(data.llm_error);
+        auditByPath[activeFile.path] = data;
+        const idxItem = allTreeFiles.find((t) => t.path === activeFile.path);
+        if (idxItem) {
+          idxItem.rating = data.overall_rating;
+          idxItem.findings_count = (data.findings || []).length;
+          idxItem.audited_by = data.llm_status === "ok" ? "ai" : "static";
+          renderFileTree();
+        }
+        renderFileAuditPanes(data);
+        if (switchToReport) switchEditorPane("report");
+      } catch (err) {
+        showStudioError(err.message);
+      } finally {
+        auditBtn.disabled = false;
+        auditBtn.innerHTML = '<i class="fa-solid fa-shield-virus mr-1"></i>Audit File';
+      }
+    }
+
+    auditBtn.addEventListener("click", () => runSingleFileAudit({ switchToReport: true }));
+
+    async function auditWholeRepo() {
+      if (!activeRepo) return;
+      const btn = document.getElementById("btn-audit-repo");
+      const pBox = document.getElementById("audit-progress-box");
+      const pMsg = document.getElementById("progress-msg");
+      const pPct = document.getElementById("progress-pct");
+      const pBar = document.getElementById("progress-bar");
+      const pWarn = document.getElementById("progress-warning");
+
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1.5"></i>Auditing Repo...';
+      showStudioError("");
+      pBox.classList.remove("hidden");
+      pWarn.classList.add("hidden");
+      pWarn.textContent = "";
+      pBar.style.width = "5%";
+      pPct.textContent = "5%";
+      pMsg.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Starting whole-repo audit...</span>';
+
+      try {
+        const res = await fetch("/api/audit/repo/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            owner: activeRepo.owner,
+            repo: activeRepo.repo,
+            branch: branchSelect.value || "main",
+            scope: document.getElementById("audit-scope").value,
+            api_key: document.getElementById("byok-key-input").value.trim() || null,
+            provider: document.getElementById("llm-provider").value,
+            model: document.getElementById("byok-model-input").value.trim() || null,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Whole-repo audit failed.");
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop() || "";
+
+          for (const chunk of parts) {
+            const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+            if (!line) continue;
+            const evt = JSON.parse(line.slice(6));
+            if (typeof evt.progress === "number") {
+              pBar.style.width = `${evt.progress}%`;
+              pPct.textContent = `${evt.progress}%`;
+            }
+            if (evt.message) {
+              pMsg.innerHTML = evt.stage === "complete"
+                ? `<i class="fa-solid fa-check text-emerald-400"></i><span class="text-emerald-400">${evt.message}</span>`
+                : `<i class="fa-solid fa-circle-notch fa-spin"></i><span>${evt.message}</span>`;
+            }
+            if (evt.stage === "warning" && evt.llm_error) {
+              pWarn.textContent = evt.llm_error;
+              pWarn.classList.remove("hidden");
+            }
+            if (evt.stage === "error") {
+              throw new Error(evt.detail || "Audit error.");
+            }
+            if (evt.stage === "complete" && evt.snapshot) {
+              applyRepoSnapshot(evt.snapshot);
+            }
+          }
+        }
+      } catch (err) {
+        showStudioError(err.message);
+        pBox.classList.add("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-rocket mr-1.5"></i>Audit Complete Repo';
+      }
+    }
+
+    async function loadStoredAudit({ silent = false } = {}) {
+      if (!activeRepo) return;
+      if (!silent) showStudioError("");
+      try {
+        // Refresh live tree first so Load Saved never resurrects deleted files or hides new ones
+        if (!silent && branchSelect.value) {
+          await loadFileTree(activeRepo.owner, activeRepo.repo, branchSelect.value);
+        }
+        const res = await fetch(`/api/audits/repo?owner=${encodeURIComponent(activeRepo.owner)}&repo=${encodeURIComponent(activeRepo.repo)}&_=${Date.now()}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) {
+          if (silent) return;
+          throw new Error(data.detail || "No saved audit found for this repo.");
+        }
+        applyRepoSnapshot(data, { mergeWithLiveTree: true });
+      } catch (err) {
+        if (!silent) showStudioError(err.message);
+      }
+    }
+
+    function applyRepoSnapshot(snapshot, { mergeWithLiveTree = false } = {}) {
+      auditByPath = {};
+      let crit = 0, warn = 0, safe = 0;
+      (snapshot.file_audits || []).forEach((fa) => {
+        auditByPath[fa.file_path] = fa;
+        if (fa.overall_rating === "CRITICAL") crit++;
+        else if (fa.overall_rating === "WARNING") warn++;
+        else safe++;
+      });
+      if (Array.isArray(snapshot.files_index) && snapshot.files_index.length > 0) {
+        if (mergeWithLiveTree && allTreeFiles.length > 0) {
+          const idxByPath = {};
+          snapshot.files_index.forEach((item) => { idxByPath[item.path] = item; });
+          allTreeFiles = allTreeFiles.map((live) => {
+            const saved = idxByPath[live.path];
+            return saved ? { ...live, ...saved } : live;
+          });
+        } else {
+          allTreeFiles = snapshot.files_index;
+        }
+        renderFileTree();
+      }
+      document.getElementById("scorecard-bar").classList.remove("hidden");
+      document.getElementById("sc-total").textContent = snapshot.total_files || allTreeFiles.length;
+      document.getElementById("sc-audited").textContent = snapshot.high_risk_audited || 0;
+      document.getElementById("sc-crit").textContent = crit;
+      document.getElementById("sc-warn").textContent = warn;
+      document.getElementById("sc-safe").textContent = safe;
+
+      const firstAudited = (snapshot.file_audits || [])[0];
+      if (firstAudited) {
+        selectFile(firstAudited.file_path);
+      }
+    }
+
+    async function runSnippetAudit() {
+      const code = document.getElementById("snippet-code").value;
+      const filename = document.getElementById("snippet-filename").value;
+      const out = document.getElementById("snippet-results");
+      if (!code.trim()) return;
+      out.innerHTML = '<div class="text-xs text-blue-400">Auditing snippet...</div>';
+      const res = await fetch("/api/audit/snippet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code, filename,
+          api_key: document.getElementById("byok-key-input").value.trim() || null,
+          provider: document.getElementById("llm-provider").value,
+          model: document.getElementById("byok-model-input").value.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      renderFindings(out, data.findings || [], false);
+    }
+
+    document.getElementById("add-repo-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showStudioError("");
+      const url = document.getElementById("repo-url-input").value.trim();
+      const res = await fetch("/api/repos/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ github_url: url }),
+      });
+      const data = await res.json();
+      if (!res.ok) { showStudioError(data.detail || "Invalid URL."); return; }
+      const saved = loadSavedRepos();
+      if (!saved.some((r) => r.url.toLowerCase() === data.url.toLowerCase())) {
+        saved.unshift({ owner: data.owner, repo: data.repo, url: data.url });
+        saveRepos(saved);
+      }
+      document.getElementById("repo-url-input").value = "";
+      populateRepoSelector();
+      repoSelector.value = `saved:${data.owner}/${data.repo}`;
+      repoSelector.dispatchEvent(new Event("change"));
+    });
+
+    async function init() {
+      const auth = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({}));
+      const authArea = document.getElementById("auth-area");
+      const studioGate = document.getElementById("studio-login-gate");
+      const studioWorkspace = document.getElementById("studio-workspace-content");
+      if (auth.authenticated && auth.user) {
+        studioGate.classList.add("hidden");
+        studioWorkspace.classList.remove("hidden");
+        authArea.innerHTML = `
+          <div class="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-[#f8fafd] dark:bg-[#131314] border border-[#dadce0] dark:border-[#3c4043] text-xs">
+            <img src="${auth.user.avatar_url}" class="w-5 h-5 rounded-full" alt="" />
+            <span>@${auth.user.login}</span>
+          </div>
+          <button onclick="logout()" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#dadce0] dark:border-[#3c4043] hover:bg-slate-100 dark:hover:bg-[#2a2b2e]">Logout</button>
+        `;
+        const rRes = await fetch("/api/github/repos");
+        if (rRes.ok) userRepos = (await rRes.json()).repos || [];
+        switchTab("studio");
+      } else {
+        studioGate.classList.remove("hidden");
+        studioWorkspace.classList.add("hidden");
+        authArea.innerHTML = `
+          <a href="/api/auth/github/login" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition flex items-center gap-1.5">
+            <i class="fa-brands fa-github"></i><span>Sign In</span>
+          </a>
+        `;
+      }
+      populateRepoSelector();
+      fetch("/api/downloads").then((r) => r.ok ? r.json() : null).then((d) => {
+        if (!d || !d.releases) return;
+        if (d.releases.windows?.url) document.getElementById("dl-windows").href = d.releases.windows.url;
+        if (d.releases.linux?.url) document.getElementById("dl-linux").href = d.releases.linux.url;
+      }).catch(() => {});
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/";
+    }
+
+    init();
+  </script>
+</body>
+</html>

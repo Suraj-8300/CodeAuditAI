@@ -1,0 +1,15 @@
+.git
+.gitignore
+.env
+Web/.env
+**/.env*
+**/.venv
+**/__pycache__
+**/*.pyc
+Admin/
+App/
+SourceCode/
+*.db
+*.sqlite
+chroma_storage/
+SUNMOONHAZE.md

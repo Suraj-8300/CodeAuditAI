@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeAuditAI Desktop</title>
+  <style>
+    :root { --bg:#0b0f19; --surface:#111827; --surface-2:#1f2937; --border:#273244; --text:#f3f4f6; --muted:#9ca3af; --accent:#3b82f6; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    header { padding:14px 24px; border-bottom:1px solid var(--border); background:var(--surface); display:flex; justify-content:space-between; align-items:center; }
+    .badge { font-size:0.72rem; padding:3px 8px; border-radius:999px; background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.35); margin-left:8px; }
+    main { max-width:1120px; margin:24px auto; padding:0 20px; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
+    .row { display:flex; gap:10px; }
+    input, select { padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); }
+    input { flex:1; }
+    .btn { padding:10px 16px; border-radius:8px; border:none; font-weight:600; cursor:pointer; }
+    .btn-primary { background:var(--accent); color:#fff; }
+    .btn-danger { background:rgba(239,68,68,0.14); color:#f87171; border:1px solid rgba(239,68,68,0.3); padding:6px 10px; }
+    .workspace { display:grid; grid-template-columns:280px 1fr; gap:14px; margin-top:12px; }
+    .tree { background:var(--bg); border:1px solid var(--border); border-radius:8px; max-height:420px; overflow:auto; padding:8px; }
+    .file-item { padding:6px 8px; border-radius:6px; font-size:0.82rem; color:var(--muted); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .file-item:hover, .file-item.active { background:var(--surface-2); color:var(--text); }
+    pre { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; max-height:420px; overflow:auto; font-size:0.82rem; margin:0; }
+    .diff-del { background:rgba(239,68,68,0.14); color:#fca5a5; display:block; }
+    .diff-add { background:rgba(16,185,129,0.14); color:#6ee7b7; display:block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>CodeAuditAI</strong><span class="badge">DESKTOP · PERSISTENT</span></div>
+    <span id="db-info" style="font-size:0.8rem; color:var(--muted);"></span>
+  </header>
+  <main>
+    <section class="card">
+      <form id="add-proj-form" class="row">
+        <input id="proj-path" type="text" placeholder="Enter local project folder path (e.g. /home/user/my-app or C:\projects\my-app)" required />
+        <button class="btn btn-primary" type="submit">Add Local Project</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3 style="margin:0 0 10px;">Saved Local Projects</h3>
+      <div id="proj-list"></div>
+    </section>
+
+    <section id="workspace-card" class="card" style="display:none;">
+      <div class="row" style="justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong id="active-proj-title">Project</strong>
+        <div class="row">
+          <input id="api-key" type="password" placeholder="Optional Gemini/OpenAI Key" style="width:240px;" />
+          <button id="btn-audit" class="btn btn-primary" disabled>Audit Selected File</button>
+        </div>
+      </div>
+      <div class="workspace">
+        <div id="file-tree" class="tree"></div>
+        <pre id="code-view">Select a file...</pre>
+      </div>
+      <div id="findings-panel" style="margin-top:14px;"></div>
+    </section>
+  </main>
+
+  <script>
+    let activeProject = null;
+    let activeFilePath = null;
+
+    async function loadProjects() {
+      const [h, p] = await Promise.all([fetch("/api/health").then(r=>r.json()), fetch("/api/projects").then(r=>r.json())]);
+      document.getElementById("db-info").textContent = `DB: ${h.db_path}`;
+      const list = document.getElementById("proj-list");
+      list.innerHTML = "";
+      (p.projects || []).forEach(proj => {
+        const row = document.createElement("div");
+        row.className = "row";
+        row.style.cssText = "justify-content:space-between; align-items:center; padding:10px; background:var(--bg); border:1px solid var(--border); border-radius:8px; margin-bottom:8px;";
+        row.innerHTML = `<div><strong>${proj.name}</strong><div style="font-size:0.8rem;color:var(--muted)">${proj.location}</div></div>`;
+        const btns = document.createElement("div");
+        btns.className = "row";
+        const openBtn = document.createElement("button");
+        openBtn.className = "btn btn-primary";
+        openBtn.textContent = "Open";
+        openBtn.onclick = () => openProject(proj.location);
+        const delBtn = document.createElement("button");
+        delBtn.className = "btn btn-danger";
+        delBtn.textContent = "Remove";
+        delBtn.onclick = async () => { await fetch(`/api/projects?location=${encodeURIComponent(proj.location)}`, {method:"DELETE"}); loadProjects(); };
+        btns.append(openBtn, delBtn);
+        row.appendChild(btns);
+        list.appendChild(row);
+      });
+    }
+
+    async function openProject(rootPath) {
+      activeProject = rootPath;
+      document.getElementById("workspace-card").style.display = "block";
+      document.getElementById("active-proj-title").textContent = rootPath;
+      const data = await fetch(`/api/local/browse?path=${encodeURIComponent(rootPath)}`).then(r=>r.json());
+      const tree = document.getElementById("file-tree");
+      tree.innerHTML = "";
+      (data.files || []).forEach(rel => {
+        const el = document.createElement("div");
+        el.className = "file-item";
+        el.textContent = rel;
+        el.onclick = async () => {
+          tree.querySelectorAll(".file-item").forEach(x=>x.classList.remove("active"));
+          el.classList.add("active");
+          activeFilePath = `${rootPath}/${rel}`.replace(/\\/g, "/");
+          const f = await fetch(`/api/local/file?path=${encodeURIComponent(activeFilePath)}`).then(r=>r.json());
+          document.getElementById("code-view").textContent = f.content || "";
+          document.getElementById("btn-audit").disabled = false;
+          document.getElementById("findings-panel").innerHTML = "";
+        };
+        tree.appendChild(el);
+      });
+    }
+
+    document.getElementById("add-proj-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const path = document.getElementById("proj-path").value.trim();
+      const res = await fetch("/api/projects", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({path}) });
+      if (!res.ok) { alert((await res.json()).detail); return; }
+      document.getElementById("proj-path").value = "";
+      loadProjects();
+    };
+
+    document.getElementById("btn-audit").onclick = async () => {
+      if (!activeFilePath || !activeProject) return;
+      const btn = document.getElementById("btn-audit");
+      btn.disabled = true; btn.textContent = "Auditing...";
+      const res = await fetch("/api/local/audit", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ file_path: activeFilePath, project_location: activeProject, api_key: document.getElementById("api-key").value.trim() || null })
+      });
+      const data = await res.json();
+      btn.disabled = false; btn.textContent = "Audit Selected File";
+      const panel = document.getElementById("findings-panel");
+      panel.innerHTML = `<h4>${data.summary}</h4>`;
+      (data.findings || []).forEach(f => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `<strong>[${f.severity}] ${f.title}</strong><p style="color:var(--muted);font-size:0.85rem">${f.description}</p>`;
+        if (f.hunk_diff) {
+          const pre = document.createElement("pre");
+          f.hunk_diff.split("\n").forEach(l => {
+            const s = document.createElement("span");
+            s.className = l.startsWith("+") ? "diff-add" : (l.startsWith("-") ? "diff-del" : "");
+            s.textContent = l;
+            pre.appendChild(s);
+          });
+          card.appendChild(pre);
+          const applyBtn = document.createElement("button");
+          applyBtn.className = "btn btn-primary";
+          applyBtn.style.marginTop = "8px";
+          applyBtn.textContent = "Accept & Save to Disk";
+          applyBtn.onclick = async () => {
+            const ar = await fetch("/api/local/apply", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ file_path: activeFilePath, original_snippet: f.original_snippet, fixed_snippet: f.fixed_snippet }) });
+            if (ar.ok) {
+              const ad = await ar.json();
+              document.getElementById("code-view").textContent = ad.updated_content;
+              applyBtn.textContent = "Saved to Disk!";
+              applyBtn.disabled = true;
+            }
+          };
+          card.appendChild(applyBtn);
+        }
+        panel.appendChild(card);
+      });
+    };
+
+    loadProjects();
+  </script>
+</body>
+</html>
