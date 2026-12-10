@@ -404,9 +404,15 @@
       }
       return _origFetch(input, init);
     };
-    if (API_BASE) {
+    function loginHref() {
+      return API_BASE
+        ? `${API_BASE}/api/auth/github/login?next=${encodeURIComponent(window.location.href)}`
+        : "/api/auth/github/login";
+    }
+    if (API_BASE || window.self !== window.top) {
       document.querySelectorAll('a[href="/api/auth/github/login"]').forEach((a) => {
-        a.href = `${API_BASE}/api/auth/github/login?next=${encodeURIComponent(window.location.href)}`;
+        a.href = loginHref();
+        if (window.self !== window.top) a.target = "_top";
       });
     }
 
@@ -1108,8 +1114,9 @@
       } else {
         studioGate.classList.remove("hidden");
         studioWorkspace.classList.add("hidden");
+        const tgt = window.self !== window.top ? ' target="_top"' : "";
         authArea.innerHTML = `
-          <a href="/api/auth/github/login" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition flex items-center gap-1.5">
+          <a href="${loginHref()}"${tgt} class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition flex items-center gap-1.5">
             <i class="fa-brands fa-github"></i><span>Sign In</span>
           </a>
         `;
@@ -1117,8 +1124,9 @@
       populateRepoSelector();
       fetch("/api/downloads").then((r) => r.ok ? r.json() : null).then((d) => {
         if (!d || !d.releases) return;
-        if (d.releases.windows?.url) document.getElementById("dl-windows").href = d.releases.windows.url;
-        if (d.releases.linux?.url) document.getElementById("dl-linux").href = d.releases.linux.url;
+        const fixDl = (u) => (u && u.startsWith("/") && API_BASE) ? `${API_BASE}${u}` : u;
+        if (d.releases.windows?.url) document.getElementById("dl-windows").href = fixDl(d.releases.windows.url);
+        if (d.releases.linux?.url) document.getElementById("dl-linux").href = fixDl(d.releases.linux.url);
       }).catch(() => {});
     }
 
