@@ -395,6 +395,21 @@
     let activeRepo = null;
     let activeFile = null;      // { path, sha, content, branch }
 
+    // Support hosted portfolio frontend (e.g. Project Sun) talking to remote Render backend
+    const API_BASE = ((window.PROJECT_CONFIG && window.PROJECT_CONFIG.apiBaseUrl) || "").replace(/\/+$/, "");
+    const _origFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      if (typeof input === "string" && input.startsWith("/")) {
+        return _origFetch(`${API_BASE}${input}`, { credentials: "include", ...init });
+      }
+      return _origFetch(input, init);
+    };
+    if (API_BASE) {
+      document.querySelectorAll('a[href="/api/auth/github/login"]').forEach((a) => {
+        a.href = `${API_BASE}/api/auth/github/login?next=${encodeURIComponent(window.location.href)}`;
+      });
+    }
+
     function toggleTheme() {
       const isDark = document.documentElement.classList.toggle("dark");
       document.getElementById("theme-icon").className = isDark ? "fa-solid fa-sun" : "fa-solid fa-moon";
@@ -531,8 +546,8 @@
 
         const mdBtn = document.getElementById("btn-export-md");
         const sarifBtn = document.getElementById("btn-export-sarif");
-        mdBtn.href = `/api/audits/export/markdown?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`;
-        sarifBtn.href = `/api/audits/export/sarif?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`;
+        mdBtn.href = `${API_BASE}/api/audits/export/markdown?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`;
+        sarifBtn.href = `${API_BASE}/api/audits/export/sarif?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}`;
         mdBtn.classList.remove("hidden");
         sarifBtn.classList.remove("hidden");
 

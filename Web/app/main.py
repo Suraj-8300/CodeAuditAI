@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -42,12 +43,26 @@ SESSION_COOKIE_NAME = "codeaudit_session"
 
 # In-memory session store for Web (keeps GitHub OAuth token strictly server-side)
 _SESSIONS: Dict[str, Dict[str, Any]] = {}
-_OAUTH_STATES: Dict[str, bool] = {}
+_OAUTH_STATES: Dict[str, str] = {}
 
 app = FastAPI(
     title="CodeAuditAI Web",
     description="Online GitHub repository & code snippet security and performance auditor.",
     version="0.3.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://suraj.shinelikesun.workers.dev",
+        "https://codeauditai-ija1.onrender.com",
+        "http://127.0.0.1:8001",
+        "http://localhost:8787",
+    ],
+    allow_origin_regex=r"^https://([a-z0-9-]+\.)?shinelikesun\.workers\.dev$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 if os.path.exists(STATIC_DIR):
@@ -202,8 +217,25 @@ def auth_me(request: Request):
     }
 
 
+def _is_safe_next_url(next_url: Optional[str]) -> str:
+    if not next_url:
+        return "/"
+    val = next_url.strip()
+    if val.startswith("/") and not val.startswith("//"):
+        return val
+    allowed_prefixes = (
+        "https://suraj.shinelikesun.workers.dev",
+        "https://codeauditai-ija1.onrender.com",
+        "http://127.0.0.1:",
+        "http://localhost:",
+    )
+    if val.startswith(allowed_prefixes):
+        return val
+    return "/"
+
+
 @app.get("/api/auth/github/login")
-def github_login(request: Request):
+def github_login(request: Request, next: Optional[str] = Query(default=None)):
     client_id = os.getenv("GITHUB_CLIENT_ID", "").strip()
     if not client_id or not os.getenv("GITHUB_CLIENT_SECRET", "").strip():
         raise HTTPException(
@@ -212,7 +244,7 @@ def github_login(request: Request):
         )
 
     state = secrets.token_urlsafe(24)
-    _OAUTH_STATES[state] = True
+    _OAUTH_STATES[state] = _is_safe_next_url(next)
 
     redirect_uri = os.getenv("GITHUB_REDIRECT_URI") or str(
         request.url_for("github_callback")
@@ -228,7 +260,8 @@ def github_login(request: Request):
 
 @app.get("/api/auth/github/callback")
 async def github_callback(request: Request, code: str, state: str):
-    if not _OAUTH_STATES.pop(state, False):
+    next_url = _OAUTH_STATES.pop(state, None)
+    if next_url is None:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state.")
 
     client_id = os.getenv("GITHUB_CLIENT_ID", "").strip()
@@ -246,12 +279,14 @@ async def github_callback(request: Request, code: str, state: str):
     sid = secrets.token_urlsafe(32)
     _SESSIONS[sid] = {"token": token, "user": user}
 
-    resp = RedirectResponse(url="/")
+    is_https = redirect_uri.startswith("https://")
+    resp = RedirectResponse(url=next_url)
     resp.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=sid,
         httponly=True,
-        samesite="lax",
+        secure=is_https,
+        samesite="none" if is_https else "lax",
         max_age=60 * 60 * 24 * 7,
     )
     return resp
