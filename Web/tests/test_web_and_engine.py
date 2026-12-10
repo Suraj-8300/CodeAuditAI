@@ -90,20 +90,20 @@ def test_llm_503_model_fallback():
 
     async def fake_call_single(client, prompt, prov, api_key, chosen_model):
         calls.append((prov, chosen_model))
-        if chosen_model == "gemini-2.5-flash":
+        if chosen_model == "gemini-3.5-flash-lite":
             req = httpx.Request("POST", "https://example.com")
             resp = httpx.Response(503, request=req, text='{"error":{"code":503,"status":"UNAVAILABLE"}}')
             raise httpx.HTTPStatusError("503 Unavailable", request=req, response=resp)
-        return '{"markdown_report": "## Clean", "findings": []}'
+        return '{"markdown_report": "#### Summary\\nClean", "findings": []}'
 
     with patch("engine.agents.reviewer._call_single_model", side_effect=fake_call_single):
         res = asyncio.run(audit_file_code("app.py", "print('ok')", api_key="test-key", provider="gemini"))
 
     assert res.llm_status == "ok"
     assert res.llm_error is None
-    assert ("gemini", "gemini-2.5-flash") in calls
-    assert ("gemini", "gemini-flash-lite-latest") in calls
-    assert "gemini-flash-lite-latest" in res.summary
+    assert ("gemini", "gemini-3.5-flash-lite") in calls
+    assert ("gemini", "gemini-3.1-flash-lite") in calls
+    assert "gemini-3.1-flash-lite" in res.summary
 
 
 def test_flexible_patch_apply():

@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 import httpx
 
@@ -12,13 +13,61 @@ from engine.patcher.diff_patcher import apply_snippet_fix
 
 
 PROVIDER_MODEL_FALLBACKS: Dict[str, List[str]] = {
-    "gemini": ["gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-pro"],
+    "gemini": [
+        "gemini-3.5-flash-lite",     # 15 RPM / 250K TPM / 500 RPD
+        "gemini-3.1-flash-lite",     # 15 RPM / 250K TPM / 500 RPD
+        "gemini-3.8-flash",          # 5 RPM / 250K TPM / 20 RPD
+        "gemini-3.6-flash",          # 5 RPM / 250K TPM / 20 RPD
+        "gemini-4-hydrogen",         # 5 RPM / 250K TPM / 20 RPD
+        "gemini-3-flash-preview",    # 5 RPM / 250K TPM / 20 RPD
+        "gemini-flash-lite-latest",  # 10 RPM / 250K TPM / 20 RPD
+        "gemma-4-31b-it",            # 30 RPM / 16K TPM / 14.4K RPD
+        "gemma-4-26b-a4b-it",        # 30 RPM / 16K TPM / 14.4K RPD
+    ],
     "openai": ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-3.5-turbo"],
     "deepseek": ["deepseek-coder", "deepseek-chat"],
     "claude": ["claude-3-7-sonnet-latest", "claude-3-5-haiku-latest", "claude-3-5-sonnet-latest"],
 }
 
+# Safe per-model RPM budgets (kept slightly below hard caps to avoid 429 bursts)
+_GEMINI_SAFE_RPM: Dict[str, int] = {
+    "gemini-3.5-flash-lite": 12,
+    "gemini-3.1-flash-lite": 12,
+    "gemini-flash-lite-latest": 8,
+    "gemini-3.8-flash": 4,
+    "gemini-3.6-flash": 4,
+    "gemini-4-hydrogen": 4,
+    "gemini-3-flash-preview": 4,
+    "gemma-4-31b-it": 20,
+    "gemma-4-26b-a4b-it": 20,
+}
+_MODEL_COOLDOWN_UNTIL: Dict[str, float] = {}
+_MODEL_CALL_TIMESTAMPS: Dict[str, List[float]] = {}
+
 _TRANSIENT_HTTP_CODES = {404, 429, 500, 502, 503, 504}
+
+
+def _model_has_budget(model_name: str) -> bool:
+    now = time.monotonic()
+    if _MODEL_COOLDOWN_UNTIL.get(model_name, 0.0) > now:
+        return False
+    cap = _GEMINI_SAFE_RPM.get(model_name)
+    if not cap:
+        return True
+    recent = [t for t in _MODEL_CALL_TIMESTAMPS.get(model_name, []) if now - t < 60.0]
+    _MODEL_CALL_TIMESTAMPS[model_name] = recent
+    return len(recent) < cap
+
+
+def _record_model_call(model_name: str) -> None:
+    now = time.monotonic()
+    recent = [t for t in _MODEL_CALL_TIMESTAMPS.get(model_name, []) if now - t < 60.0]
+    recent.append(now)
+    _MODEL_CALL_TIMESTAMPS[model_name] = recent
+
+
+def _mark_model_cooldown(model_name: str, seconds: float) -> None:
+    _MODEL_COOLDOWN_UNTIL[model_name] = time.monotonic() + seconds
 
 
 def _env_key_for_provider(prov: str) -> str:
@@ -69,11 +118,13 @@ async def _call_single_model(
         return "".join(c.get("text", "") for c in content if c.get("type") == "text")
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent?key={api_key}"
+    # Gemma 4 has a 16K TPM cap, so keep prompt compact when falling back to Gemma
+    eff_prompt = prompt[:11000] if chosen_model.startswith("gemma-") and len(prompt) > 11000 else prompt
     res = await client.post(
         url,
         headers={"Content-Type": "application/json"},
         json={
-            "contents": [{"parts": [{"text": prompt}]}],
+            "contents": [{"parts": [{"text": eff_prompt}]}],
             "generationConfig": {"temperature": 0.15},
         },
     )
@@ -104,12 +155,18 @@ async def _call_llm(prompt: str, provider: str, api_key: str, model: Optional[st
                 attempts.append((alt_prov, alt_key, m))
 
     last_err: Optional[Exception] = None
+    # Prefer models that are not in cooldown and have RPM headroom; keep cooled-down ones as last resort
+    ready = [a for a in attempts if _model_has_budget(a[2])]
+    deferred = [a for a in attempts if a not in ready]
+    ordered_attempts = ready + deferred
+
     async with httpx.AsyncClient(timeout=55.0) as client:
-        for idx, (prov, key, m) in enumerate(attempts):
+        for idx, (prov, key, m) in enumerate(ordered_attempts):
             try:
+                _record_model_call(m)
                 text = await _call_single_model(client, prompt, prov, key, m)
-                if idx > 0:
-                    print(f"[engine] Fallback model succeeded: {prov}/{m}")
+                if idx > 0 or m != attempts[0][2]:
+                    print(f"[engine] Model selected/fallback succeeded: {prov}/{m}")
                 return text, prov, m
             except httpx.HTTPStatusError as e:
                 last_err = e
@@ -117,11 +174,14 @@ async def _call_llm(prompt: str, provider: str, api_key: str, model: Optional[st
                 if code in (401, 403):
                     raise
                 if code in _TRANSIENT_HTTP_CODES:
-                    print(f"[engine] {prov}/{m} returned HTTP {code}; trying next fallback model...")
+                    cd = 65.0 if code == 429 else (600.0 if code == 404 else 45.0)
+                    _mark_model_cooldown(m, cd)
+                    print(f"[engine] {prov}/{m} returned HTTP {code}; rotating to next model (cooldown {int(cd)}s)...")
                     continue
                 raise
             except httpx.TimeoutException as e:
                 last_err = e
+                _mark_model_cooldown(m, 30.0)
                 print(f"[engine] {prov}/{m} timed out; trying next fallback model...")
                 continue
 
